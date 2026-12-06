@@ -2,8 +2,8 @@
   "version": 1,
   "channels": {
     "wechat:be52eec9a5be8ed1a9ca2a81cc14f900e4bbde4ee75ff879636df543d8e24ecf": {
-      "day": "2026-12-06",
-      "digests": 2,
+      "day": "2026-12-07",
+      "digests": 1,
       "sent": {
         "63aa5c13f35469141ce24cb112f16a47f4b1817bb2cf52449af9ded6e7046602": {
           "price": 662.0,
@@ -300,6 +300,14 @@
         "fe7f1e81fa14535db0315c3881c6cf9826e413f25cd385a8ee47c08e6a299f08": {
           "price": 1865.0,
           "date": "2027-04-20"
+        },
+        "ea0e6bc0708242ed84f88ee3fc5f5bc67e2a2ebd2cc375c211bf0a3550979cb6": {
+          "price": 1762.0,
+          "date": "2027-05-13"
+        },
+        "0b91307237b020c8b861b5ff096ca4f9bc4a0ef81b60a72816cc127a3712bf31": {
+          "price": 1787.0,
+          "date": "2027-05-09"
         }
       }
     }
