@@ -51,15 +51,9 @@ jobs:
           else
             echo 'No API token configured; deploying search dashboard without fare data.'
           fi
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: public
-      - name: Deploy
-        id: deployment
-        uses: actions/deploy-pages@v4
-
       - name: Notify new deals or test configured channels
+        id: notifications
+        continue-on-error: true
         env:
           SMTP_HOST: ${{ vars.SMTP_HOST || 'smtp.qq.com' }}
           SMTP_PORT: ${{ vars.SMTP_PORT || '465' }}
@@ -76,3 +70,16 @@ jobs:
           else
             python3 scripts/notify.py
           fi
+      - uses: actions/configure-pages@v5
+        if: ${{ !inputs.test_notifications }}
+      - uses: actions/upload-pages-artifact@v3
+        if: ${{ !inputs.test_notifications }}
+        with:
+          path: public
+      - name: Deploy
+        id: deployment
+        if: ${{ !inputs.test_notifications }}
+        uses: actions/deploy-pages@v4
+      - name: Report a notification failure
+        if: ${{ !cancelled() && steps.notifications.outcome == 'failure' }}
+        run: exit 1

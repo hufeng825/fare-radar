@@ -78,3 +78,25 @@ class NotifyTests(unittest.TestCase):
   a=dict(FARE,date='2026-11-01');b=dict(FARE,date='2026-11-02');c=dict(FARE,destination='TYO')
   picked=n.select([a,b,c],{},dict(CONFIG,max_per_route=1),'2026-10-26')
   self.assertEqual([f['destination'] for f in picked],['OSA','TYO'])
+
+ def test_roundtrip_return_date_changes_only_notify_for_configured_price_drop(self):
+  a=dict(FARE,price=1000,outbound_price=500,returnFare=dict(FARE,date='2026-11-04',price=500))
+  b=dict(a,price=980,returnFare=dict(a['returnFare'],date='2026-11-06',price=480))
+  today='2026-10-26'
+  old_channel={'sent':{n.key(a):{'price':a['price'],'date':a['date']}}}
+  self.assertEqual(n.select([a,b],old_channel,CONFIG,today),[])
+  channel={}
+  self.assertEqual(n.select([a,b],channel,CONFIG,today),[b])
+  n.mark(channel,[a],today)
+  self.assertEqual(n.select([b],channel,CONFIG,today),[])
+  picked=n.select([dict(b,price=970,returnFare=dict(b['returnFare'],price=470))],channel,CONFIG,today)
+  self.assertEqual(picked[0]['alert_drop'],30)
+  title,body=n.message(picked,{'HGH':{'name':'杭州'},'OSA':{'name':'大阪'}})
+  self.assertIn('降价 ¥30',body)
+  self.assertIn('[查往返](',body)
+  self.assertIn('2026-11-06',body)
+
+ def test_summary_uses_available_slots_for_different_routes_first(self):
+  rows=[FARE,dict(FARE,price=420,date='2026-11-02'),dict(FARE,price=480,destination='TYO')]
+  picked=n.select(rows,{},dict(CONFIG,max_items_per_digest=2,max_per_route=2),'2026-10-26')
+  self.assertEqual([f['destination'] for f in picked],['OSA','TYO'])

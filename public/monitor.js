@@ -1,8 +1,9 @@
-import {today,dateAfter,dayDiff,googleFlightLink} from './core.js?v=20261030b';
+import {today,dateAfter,dayDiff,googleFlightLink} from './core.js?v=20261212a';
 import {searchDestinations,policySignature,MAX_DESTINATIONS} from './destinations.js?v=20261030b';
-import {preserveDraftOnRefresh,dateFilterLabel,beyondSnapshotCoverage} from './monitor-state.js?v=20261030d';
+import {preserveDraftOnRefresh,dateFilterLabel} from './monitor-state.js?v=20261030d';
 import {dateState,withinDateWindow} from './date-state.js?v=20261031a';
 import {fareData} from './fare-data.js?v=20261031a';
+import {matchingTrips, routeCoverage, watchedRoutes} from './watch-results.js?v=20261212a';
 const $=id=>document.getElementById(id),repo='hufeng825/fare-radar',storageKey='fare-watch-draft-v2';
 let cities={},routeConfig,snapshot={fares:[],status:"loading",updated_at:null},saved,known={},watched=new Set(),ready=false,loading=false,catalogReady=false,faresLoading=true;
 const fields={'monitor-budget':'budget_cny','monitor-leg-budget':'per_leg_budget_cny','monitor-min-stay':'min_stay','monitor-max-stay':'max_stay','monitor-drop':'min_drop_cny','monitor-daily':'max_digests_per_day','monitor-items':'max_items_per_digest','monitor-per-route':'max_per_route'};
@@ -11,9 +12,14 @@ function selected(id){return [...$(id).querySelectorAll('input:checked')].map(x=
 function draft(){const c={homes:selected('monitor-homes'),destinations:[...watched],mode:$('monitor-mode').value,depart_start:$('monitor-start').value,depart_end:$('monitor-end').value};for(const [id,key]of Object.entries(fields))c[key]=+$(id).value;for(const [id,key]of Object.entries(toggles))c[key]=$(id).checked;return c;}
 function dirty(c=draft()){return saved&&policySignature(c)!==policySignature(saved);}
 function fill(c,forceDates=false){watched=new Set(c.destinations);for(const x of $('monitor-homes').querySelectorAll('input'))x.checked=c.homes.includes(x.value);for(const [id,key]of Object.entries(fields))$(id).value=c[key];for(const [id,key]of Object.entries(toggles))$(id).checked=c[key];$('monitor-mode').value=c.mode;dateState.set({start:c.depart_start,end:c.depart_end},'monitor',forceDates?2:1);const range=dateState.read()||{start:c.depart_start,end:c.depart_end};$('monitor-start').value=range.start;$('monitor-end').value=range.end;$('monitor-period').value=(range.start===`${+today().slice(0,4)+1}-01-01`&&range.end===`${+today().slice(0,4)+1}-12-31`)?'next-year':'custom';updateMode();renderWatched();}
-function updateMode(){$('monitor-budget-label').textContent=$('monitor-mode').value==='round'?'往返总预算（元）':'单程总预算（元）';for(const id of ['monitor-min-stay','monitor-max-stay'])$(id).disabled=$('monitor-mode').value!=='round';}
+function updateMode(){
+ const round=$('monitor-mode').value==='round';
+ $('monitor-budget-label').textContent=round?'往返总预算（元）':'单程预算上限（元）';
+ for(const id of ['monitor-min-stay','monitor-max-stay'])$(id).disabled=!round;
+ document.querySelectorAll('.stay-field').forEach(field=>field.hidden=!round);
+}
 function names(xs){return xs.map(x=>cities[x]?.name||x).join(' / ');}
-function summarize(c){return `${names(c.homes)} ${c.mode==='round'?'⇄':c.mode==='back'?'←':'→'} ${names(c.destinations)} · ${c.depart_start} 至 ${c.depart_end} · ${c.mode==='round'?'往返':'单程'} ≤ ¥${c.budget_cny} / 每程 ≤ ¥${c.per_leg_budget_cny} · ${c.mode==='round'?`停留 ${c.min_stay}–${c.max_stay} 天 · `:''}${c.wechat_enabled?'微信开启':'微信关闭'} · 每天最多 ${c.max_digests_per_day} 次`;}
+function summarize(c){return `${names(c.homes)} ${c.mode==='round'?'⇄':c.mode==='back'?'←':'→'} ${names(c.destinations)} · ${c.depart_start} 至 ${c.depart_end} · ${c.mode==='round'?'往返':'单程'} ≤ ¥${c.budget_cny} / 每程 ≤ ¥${c.per_leg_budget_cny} · ${c.mode==='round'?`停留 ${c.min_stay}–${c.max_stay} 晚 · `:''}${c.wechat_enabled?'微信开启':'微信关闭'} · 每天最多 ${c.max_digests_per_day} 次`;}
 function check(c){if(!$('monitor-form').checkValidity())throw Error('请填写有效的预算、日期和停留天数。');if(!c.homes.length||!c.destinations.length)throw Error('请选择出发城市，并至少添加一个关注目的地。');if(c.destinations.length>MAX_DESTINATIONS)throw Error('最多关注 12 个目的地。');if(c.destinations.some(d=>!known[d]&&!routeConfig.cities[d]))throw Error('目的地不在城市目录中，请重新搜索添加。');if(c.depart_start>c.depart_end||c.depart_end>dateAfter(today(),730)||c.depart_end<today())throw Error('请选择有效的出发日期，最晚可到今天起两年内。');if(c.min_stay>c.max_stay)throw Error('最少停留天数不能大于最多停留天数。');return true;}
 function element(tag,value,cls){const e=document.createElement(tag);if(value!==undefined)e.textContent=value;if(cls)e.className=cls;return e;}
 function searchAction(label,url){const a=element('a',label);a.href=url;a.target='_blank';a.rel='noreferrer';return a;}
@@ -48,68 +54,193 @@ async function load(refresh=true){
  }catch{$('monitor-feedback').textContent='读取失败，请检查网络后重试。已有草稿没有提交到后台。';}
  finally{loading=false;$('reload-policy').disabled=false;}
 }
-function opportunities(c){const now=Date.now();let fares=snapshot.fares.filter(f=>f.currency==='CNY'&&f.price>0&&f.price<=c.per_leg_budget_cny&&Number.isFinite(f.price)&&f.date>=today()&&(!c.direct_only||f.stops===0)&&0<=now-Date.parse(f.found_at)&&now-Date.parse(f.found_at)<=48*3600000);const outbound=fares.filter(f=>c.homes.includes(f.origin)&&c.destinations.includes(f.destination)&&f.date>=c.depart_start&&f.date<=c.depart_end);
-if(c.mode==='out')return outbound.filter(f=>f.price<=c.budget_cny);
-if(c.mode==='back')return fares.filter(f=>c.destinations.includes(f.origin)&&c.homes.includes(f.destination)&&f.date>=c.depart_start&&f.date<=c.depart_end&&f.price<=c.budget_cny);
-return outbound.flatMap(a=>fares.filter(b=>b.origin===a.destination&&b.destination===a.origin&&dayDiff(a.date,b.date)>=c.min_stay&&dayDiff(a.date,b.date)<=c.max_stay&&a.price+b.price<=c.budget_cny).map(b=>({...a,price:a.price+b.price,returnFare:b}))).sort((a,b)=>a.price-b.price);}
+const cny = value => '¥'+value.toLocaleString('zh-CN',{maximumFractionDigits:2});
+const localTime = value => new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'});
+const stopLabel = fare => fare.stops === 0 ? '直飞' : `${fare.stops} 次中转`;
 function renderMatch(f,outside=false){
  const card=element('article',undefined,'monitor-preview-row');card.dataset.departureDate=f.date;if(f.returnFare)card.dataset.returnDate=f.returnFare.date;
  const trip=element('div');trip.append(element('h4',`${names([f.origin])} ${f.returnFare?'⇄':'→'} ${names([f.destination])}`));
- trip.append(element('p',`${f.date}${f.returnFare?' 出发 · '+f.returnFare.date+' 返回 · '+dayDiff(f.date,f.returnFare.date)+' 天':''}`));
- if(f.returnFare)trip.append(element('p',`去程 ¥${f.price-f.returnFare.price} + 返程 ¥${f.returnFare.price} · 独立单程组合`));
- trip.append(element('p',outside?'预算外参考，不会推送':'符合本次查看条件'));
- const booking=element('div');booking.append(element('div','¥'+Math.round(f.price),'match-price'));
+ trip.append(element('p',`${f.date} 出发${f.returnFare?' · '+f.returnFare.date+' 返回 · '+dayDiff(f.date,f.returnFare.date)+' 晚':' · '+stopLabel(f)}`));
+ if(f.returnFare)trip.append(element('p',`去 ${cny(f.outbound_price)} · ${stopLabel(f)} / 回 ${cny(f.returnFare.price)} · ${stopLabel(f.returnFare)}`));
+ if(outside)trip.append(element('p','预算外参考','reference-label'));
+ const booking=element('div',undefined,'match-booking');booking.append(element('div',cny(f.price),'match-price'));
+ booking.append(element('small',f.returnFare?'两张独立单程合计':'单程'));
  const a=searchAction(f.returnFare?'查此往返 ↗':'查此单程 ↗',googleFlightLink(cities,f.origin,f.destination,f.date,f.returnFare?.date));a.className='match-book';booking.append(a);
  const detail=element('details',undefined,'match-detail');detail.append(element('summary','分程核实 / 复制行程'));
- detail.append(element('p',`缓存发现：${new Date(f.found_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})}；税费、行李与实际可购价请复核。`));
- detail.append(searchAction('单独核实去程 ↗',googleFlightLink(cities,f.origin,f.destination,f.date)));
+ detail.append(element('p',`缓存发现（北京时间） ${localTime(f.found_at)}${f.returnFare?' / 返程 '+localTime(f.returnFare.found_at):''}。税费、行李和实际可购价请在购票页复核。`));
+ if(f.returnFare)detail.append(searchAction('单独核实去程 ↗',googleFlightLink(cities,f.origin,f.destination,f.date)));
  if(f.returnFare)detail.append(searchAction('单独核实返程 ↗',googleFlightLink(cities,f.destination,f.origin,f.returnFare.date)));
  const copy=element('button','复制行程','secondary');copy.type='button';copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(`${names([f.origin])} ${f.returnFare?'⇄':'→'} ${names([f.destination])}\n${f.date}${f.returnFare?' / '+f.returnFare.date:''}\n缓存报价 ¥${f.price}\n${a.href}`);copy.textContent='已复制';}catch{copy.textContent='复制失败，可直接打开链接';}});detail.append(copy);
  card.append(trip,booking,detail);return card;
 }
 
+let visibleCount = 8;
+function routeText(a,b,c) {
+ return names([a]) + (c.mode === 'round' ? ' ⇄ ' : ' → ') + names([b]);
+}
+function updateRouteFilter(routes,c) {
+ const filter = $('match-route');
+ const current = filter.value;
+ const choices = routes.map(([a,b]) => [a+'-'+b,routeText(a,b,c)]);
+ const next = JSON.stringify(choices);
+ if (filter.dataset.choices !== next) {
+  filter.replaceChildren(new Option('全部关注航线',''), ...choices.map(([value,label]) => new Option(label,value)));
+  filter.value = choices.some(([value]) => value === current) ? current : '';
+  filter.dataset.choices = next;
+ }
+}
+function renderCoverage(routes,c,reference) {
+ const coverage = element('details',undefined,'coverage-detail');
+ const labels = {complete:'所选月份请求成功',partial:'部分月份或日期缺数据',uncovered:'所选范围还未采到',unknown:'暂无按航线的采集记录'};
+ coverage.append(element('summary','查看每条航线的采集情况'));
+ const list = element('ul');
+ for (const [a,b] of routes) {
+  const {status,missing} = routeCoverage(snapshot,c,a,b);
+  const best = reference.find(f => f.origin === a && f.destination === b);
+  const extra = missing.length ? ' · 缺 ' + missing.slice(0,4).join('、') + (missing.length > 4 ? ' 等月份' : '') : '';
+  list.append(element('li',routeText(a,b,c)+' · '+labels[status]+extra+(best ? ' · 缓存最低 '+cny(best.price) : '')));
+ }
+ coverage.append(list);
+ return coverage;
+}
+function renderManual(routes,c) {
+ const manual=element('details',undefined,'manual-search');
+ manual.append(element('summary','直接查票'));
+ const d=c.depart_start<today()?today():c.depart_start,back=c.mode==='round'?dateAfter(d,c.min_stay):null;
+ manual.append(element('p',`搜索日期 ${d}${back?' / '+back:''}，可在查询页更换日期。`));
+ for(const [a,b] of routes) {
+  manual.append(searchAction(routeText(a,b,c)+' ↗',googleFlightLink(cities,a,b,d,back)));
+ }
+ return manual;
+}
 function preview(){
  if(!ready)return;
- const c=draft(),changed=dirty(c);remember(c);
- $('monitor-applied').textContent='当前筛选：'+dateFilterLabel(c);
- $('date-preview-status').textContent='已按当前日期筛选 · '+new Date().toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
- $('watch-state').textContent=`${saved.enabled?'监控开启':'监控暂停'} · ${saved.wechat_enabled?'微信提醒开启':'微信提醒关闭'}${changed?' · 有未同步修改':''}`;
- $('draft-state').textContent=changed?'本机草稿 · 尚未同步微信':'已与云端规则一致';$('reset-policy').disabled=!changed;$('save-policy').disabled=!changed;
- $('monitor-preview').replaceChildren();$('monitor-preview').dataset.filterStart=c.depart_start;$('monitor-preview').dataset.filterEnd=c.depart_end;
- try{check(c);}catch(e){$('monitor-feedback').textContent=e.message;$('date-preview-status').textContent='日期或条件尚未填完整，旧结果已清除';$('save-policy').disabled=true;return;}
- const age=Date.now()-Date.parse(snapshot.updated_at);$('watch-health').textContent=faresLoading?'正在读取最新票价快照…':!Number.isFinite(age)||age>24*3600000?'当前快照已过期，等待后台更新；不会把旧报价当作新低价提醒。':`更新于 ${new Date(snapshot.updated_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})} · 后台约每 6 小时查价`;
- const range={start:c.depart_start,end:c.depart_end};const rows=opportunities(c).filter(f=>withinDateWindow(f.date,range)).sort((a,b)=>a.price-b.price),dates=new Set();
- const distinct=rows.filter(f=>{const k=[f.origin,f.destination,f.date].join('-');if(dates.has(k))return false;dates.add(k);return true;});
- $('monitor-feedback').textContent=faresLoading?'正在读取票价，可先编辑目的地和条件。':snapshot.status==='error'?'票价暂时读取失败，请点击刷新重试。关注草稿仍可正常编辑。':distinct.length?`找到 ${distinct.length} 个出发日期，同一天保留最便宜组合。${changed?'当前为草稿预览。':''}`:'当前日期范围内暂无完全符合条件的新鲜报价。';
- if(!faresLoading&&beyondSnapshotCoverage(c,snapshot))$('monitor-preview').append(element('p',`所选日期超出当前票价覆盖（至 ${snapshot.coverage_end}）。请同步保存监控条件，等待后台采集；也可使用下方的直接查票入口。`,'pending-destinations'));
- const newCities=c.destinations.filter(d=>!routeConfig.routes.some(([a,b])=>c.homes.includes(a)&&b===d));
- if(newCities.length)$('monitor-preview').append(element('p',`${names(newCities)} 尚未纳入这份快照。同步保存后后台会尝试采集；下方可先手动查票。`,'pending-destinations'));
- if(distinct.length){const buckets=new Map();for(const f of distinct){const k=f.origin+'-'+f.destination;if(!buckets.has(k))buckets.set(k,[]);buckets.get(k).push(f);}let count=0;for(let i=0;i<3;i++)for(const group of buckets.values())if(group[i]&&count++<12)$('monitor-preview').append(renderMatch(group[i]));}
- else{
-  const alternative=opportunities({...c,budget_cny:100000,per_leg_budget_cny:100000}).sort((a,b)=>a.price-b.price)[0];
-  const box=element('div',undefined,'empty-match');box.append(element('h4',faresLoading?'票价正在载入…':snapshot.status==='error'?'暂时无法读取报价':alternative?'相同条件下，有预算外的参考':'先关注起来，等好价格出现'));
-  box.append(element('p',faresLoading?'目的地、日期和预算已可编辑，结果加载完成后会自动更新。':snapshot.status==='error'?'可以稍后刷新票价，也可以使用下方的直接查票入口。':alternative?`目前缓存最低约 ¥${alternative.price}；你的总预算 ¥${c.budget_cny}，每程最多 ¥${c.per_leg_budget_cny}。`:'免费缓存不覆盖全部航班。可以调整日期和停留天数，也可以直接去查票。'));
-  if(alternative){const b=element('button','按参考价格预览','secondary');b.type='button';b.addEventListener('click',()=>{$('monitor-budget').value=Math.ceil(alternative.price/100)*100;$('monitor-leg-budget').value=Math.ceil(Math.max(alternative.returnFare?.price||alternative.price,alternative.returnFare?alternative.price-alternative.returnFare.price:0)/100)*100;preview();});box.append(b);}
-  $('monitor-preview').append(box);if(alternative)$('monitor-preview').append(renderMatch(alternative,true));
+ const c=draft(),changed=dirty(c);
+ remember(c);
+ $('watch-summary').textContent = summarize(c);
+ $('monitor-applied').textContent = dateFilterLabel(c);
+ $('watch-state').textContent=`${saved.enabled?'后台监控开启':'后台监控暂停'} · ${saved.wechat_enabled?'微信开启':'微信关闭'}${changed?' · 有本机草稿':''}`;
+ $('draft-state').textContent=changed?'本机草稿待同步':'已与云端规则一致';
+ $('reset-policy').disabled=!changed;
+ $('save-policy').disabled=!changed;
+ const results = $('monitor-preview');
+ results.replaceChildren();
+ results.dataset.filterStart=c.depart_start;
+ results.dataset.filterEnd=c.depart_end;
+ try{check(c);}catch(e){
+  $('monitor-feedback').textContent=e.message;
+  $('date-preview-status').textContent='请补全条件后再查看';
+  $('save-policy').disabled=true;
+  return;
  }
- const manual=element('details',undefined,'manual-search');manual.append(element('summary','直接查关注目的地的机票 ↗'));
- const d=c.depart_start<today()?today():c.depart_start,back=c.mode==='round'?dateAfter(d,c.min_stay):null;
- manual.append(element('p',`以下为示例日期 ${d}${back?' / '+back:''} 的搜索入口，不代表有此报价，可在购票页继续改日期。`));
- for(const dest of c.destinations)for(const home of c.homes){const a=c.mode==='back'?dest:home,b=c.mode==='back'?home:dest;manual.append(searchAction(`${names([a])} ${back?'⇄':'→'} ${names([b])} ↗`,googleFlightLink(cities,a,b,d,back)));}
- $('monitor-preview').append(manual);
+ $('date-preview-status').textContent='浏览机票页同步使用此日期';
+ const age=Date.now()-Date.parse(snapshot.updated_at);
+ const stale = age > 24*3600000;
+ $('watch-health').textContent=faresLoading?'正在读取票价…':snapshot.status==='error'?'票价读取失败':
+  Number.isFinite(age)?`票价更新 ${localTime(snapshot.updated_at)}${stale?' · 快照超过 24 小时':''}`:'暂无票价快照';
+ const routes = watchedRoutes(c);
+ updateRouteFilter(routes,c);
+ const selectedRoute = $('match-route').value;
+ const shownRoutes = routes.filter(([a,b]) => !selectedRoute || a+'-'+b === selectedRoute);
+ const shown = f => !selectedRoute || f.origin+'-'+f.destination === selectedRoute;
+ const rows = matchingTrips(snapshot.fares,c).filter(f => shown(f) && withinDateWindow(f.date,{start:c.depart_start,end:c.depart_end}));
+ if ($('match-sort').value === 'date') rows.sort((a,b) => a.date.localeCompare(b.date));
+ $('monitor-feedback').textContent = faresLoading ? '正在读取最新票价。' : snapshot.status === 'error' ?
+  '暂时无法读取报价，请点击刷新。' : rows.length ? `${rows.length} 个出发选项${changed?' · 本机草稿预览':''}` : '当前条件下暂无达标报价';
+ const reference = !faresLoading && snapshot.status !== 'error' ? matchingTrips(snapshot.fares,c,{ignoreBudget:true}).filter(shown) : [];
+ if (rows.length) {
+  results.append(...rows.slice(0,visibleCount).map(f => renderMatch(f)));
+  if (rows.length > visibleCount) {
+   const more = element('button',`再看 ${Math.min(rows.length-visibleCount,8)} 条`,'secondary more-matches');
+   more.type='button';
+   more.addEventListener('click',() => {
+    const next = visibleCount;
+    visibleCount += 8;
+    preview();
+    const card = results.querySelectorAll('.monitor-preview-row')[next];
+    card?.querySelector('.match-book')?.focus({preventScroll:true});
+    card?.scrollIntoView({block:'nearest'});
+   });
+   results.append(more);
+  }
+ } else if (!faresLoading && snapshot.status !== 'error') {
+  const alternative = reference[0];
+  const box = element('div',undefined,'empty-match');
+  if (alternative) {
+   const cap = Math.max(alternative.outbound_price || alternative.price,alternative.returnFare?.price || 0);
+   box.append(element('h4','有票价参考，超出当前预算'),element('p',`同路线和日期最低 ${cny(alternative.price)} · 当前预算 ${cny(c.budget_cny)}${c.mode==='round'?' / 每程 '+cny(c.per_leg_budget_cny):''}`));
+   const adjust = element('button','按参考预算预览','secondary');
+   adjust.type='button';
+   adjust.addEventListener('click',() => {
+    $('monitor-budget').value = Math.ceil(alternative.price);
+    $('monitor-leg-budget').value = Math.ceil(cap);
+    preview();
+   });
+   box.append(adjust);
+   results.append(box,renderMatch(alternative,true));
+  } else {
+   const coverage = shownRoutes.map(([a,b]) => routeCoverage(snapshot,c,a,b).status);
+   const missing = coverage.some(status => status === 'partial' || status === 'uncovered');
+   const message = missing ? '部分航线或月份尚未查到，请展开下方采集情况。' :
+    coverage.every(status => status === 'complete') ? '已查过这些路线和日期，缓存里没有满足班型或停留条件的报价。' :
+    '当前快照还没有这些条件下的报价。';
+   box.append(element('p',message));
+   results.append(box);
+  }
+ }
+ if (!faresLoading && snapshot.status !== 'error') {
+  results.append(renderCoverage(shownRoutes,c,reference));
+ }
+ results.append(renderManual(shownRoutes,c));
 }
+
+async function loadAlertStatus() {
+ const status = $('alert-status');
+ try {
+  const report = await json('./data/alerts.json?t='+Date.now(),8000);
+  const channel = report.channels?.wechat;
+  const labels = {
+   accepted:`微信平台已受理 ${channel?.count || 0} 条`,
+   already_seen:'已有达标行程，暂无新低价或足额降价',
+   no_match:'本轮没有达标报价',
+   daily_limit:'已达今天推送上限',
+   failed:'微信发送失败'
+  };
+  const runLabels = {paused:'后台监控已暂停',unconfigured:'暂无可用的推送渠道',no_snapshot:'本轮缺少票价快照',stale:'本轮快照已过期',checking:'本轮推送未完成'};
+  status.textContent = '推送检查 '+localTime(report.checked_at)+' · '+(runLabels[report.status] || labels[channel?.status] || '本轮微信未启用');
+ } catch {
+  status.textContent = '暂无后台推送记录';
+ }
+}
+
 function showWorkspace(name){document.querySelector('.monitor-panel').hidden=name!=='monitor';$('explore-panel').hidden=name!=='explore';for(const n of ['monitor','explore']){$('tab-'+n).classList.toggle('active',n===name);$('tab-'+n).setAttribute('aria-pressed',String(n===name));}}
 for(const name of ['monitor','explore'])$('tab-'+name).addEventListener('click',()=>showWorkspace(name));
-document.querySelector('.settings-link').addEventListener('click',e=>{e.preventDefault();showWorkspace('monitor');$('monitor-heading').scrollIntoView({behavior:'smooth'});});
+const editor = $('watch-editor');
+function openEditor(alerts=false) {
+ showWorkspace('monitor');
+ editor.open = true;
+ const target = alerts ? editor.querySelector('.advanced-settings') : editor;
+ if (alerts) target.open = true;
+ target.querySelector('summary').focus({preventScroll:true});
+ target.scrollIntoView({behavior:'smooth',block:'start'});
+}
+editor.addEventListener('toggle',()=> $('edit-watch').setAttribute('aria-expanded',String(editor.open)));
+$('edit-watch').addEventListener('click',()=>openEditor());
+$('edit-alerts').addEventListener('click',()=>openEditor(true));
+document.querySelector('.settings-link').addEventListener('click',e=>{e.preventDefault();openEditor();});
+for (const id of ['match-route','match-sort']) $(id).addEventListener('change',()=>{visibleCount=8;preview();});
 $('destination-query').addEventListener('input',renderSuggestions);$('destination-query').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const first=$('destination-suggestions').querySelector('button:not(:disabled)');if(first)first.click();}if(e.key==='Escape'){$('destination-query').value='';renderSuggestions();}});
 $('clear-destinations').addEventListener('click',()=>{watched.clear();renderWatched();renderSuggestions();preview();});
 $('reset-policy').addEventListener('click',()=>{fill(saved,true);$('destination-status').textContent='已恢复云端保存的关注列表和条件。';preview();});
-$('monitor-form').addEventListener('submit',e=>{e.preventDefault();try{const c=draft();check(c);if(!dirty(c))return;const body='由候鸟机票雷达配置页面提交。仅仓库主人提交的配置会被自动应用。\n\n```json\n'+JSON.stringify(c,null,2)+'\n```';const url=`https://github.com/${repo}/issues/new?`+new URLSearchParams({title:'候鸟配置：更新监控规则',body});window.open(url,'_blank','noopener,noreferrer');$('draft-state').textContent='请在新打开的 GitHub 页面点击 Create 确认保存；完成后回来刷新规则。';}catch(e){$('draft-state').textContent=e.message;}});
+$('monitor-form').addEventListener('submit',e=>{e.preventDefault();try{const c=draft();check(c);if(!dirty(c))return;const body='由候鸟机票雷达配置页面提交。仅仓库主人提交的配置会被自动应用。\n\n```json\n'+JSON.stringify(c,null,2)+'\n```';const url=`https://github.com/${repo}/issues/new?`+new URLSearchParams({title:'候鸟配置：更新监控规则',body});window.open(url,'_blank','noopener,noreferrer');$('draft-state').textContent='请在 GitHub 点击 Create 确认；提交后回来刷新。';}catch(e){$('draft-state').textContent=e.message;}});
 $('monitor-mode').addEventListener('change',updateMode);
 $('monitor-period').addEventListener('change',()=>{const v=$('monitor-period').value;if(v==='next-year'){const y=+today().slice(0,4)+1;$('monitor-start').value=`${y}-01-01`;$('monitor-end').value=`${y}-12-31`;}else if(v!=='custom'){$('monitor-start').value=today();$('monitor-end').value=dateAfter(today(),+v);}publishDates();});
 for(const id of ['monitor-start','monitor-end']){for(const event of ['input','change'])$(id).addEventListener(event,()=>{$('monitor-period').value='custom';publishDates();preview();});}
-$('apply-dates').addEventListener('click',()=>{publishDates();preview();$('match-heading').scrollIntoView({behavior:'smooth'});});
-$('monitor-form').addEventListener('change',()=>preview());let timer;$('monitor-form').addEventListener('input',e=>{if(['destination-query','monitor-start','monitor-end'].includes(e.target.id))return;clearTimeout(timer);timer=setTimeout(preview,250);});$('reload-policy').addEventListener('click',()=>{if(!routeConfig)location.reload();else{load();if(!catalogReady)loadCatalog();}});
+$('apply-dates').addEventListener('click',()=>{publishDates();preview();$('match-heading').focus({preventScroll:true});$('match-heading').scrollIntoView({behavior:'smooth'});});
+$('monitor-form').addEventListener('change',()=>{visibleCount=8;preview();});
+let timer;
+$('monitor-form').addEventListener('input',e=>{if(['destination-query','monitor-start','monitor-end'].includes(e.target.id))return;clearTimeout(timer);timer=setTimeout(preview,250);});
+$('reload-policy').addEventListener('click',()=>{if(!routeConfig)location.reload();else{load();loadAlertStatus();if(!catalogReady)loadCatalog();}});
 async function loadCatalog(){
  $('reload-destinations').hidden=true;
  try{const catalog=await json('./data/destinations.json?v=20261030b',30000,'force-cache');known=catalog.cities;cities={...known,...routeConfig.cities};catalogReady=true;$('destination-help').textContent=`支持 ${Object.keys(known).length.toLocaleString('zh-CN')} 个城市，可搜索中文、英文或机场代码。最多关注 12 个。`;renderWatched();renderSuggestions();preview();}
@@ -131,5 +262,5 @@ try{
  for(const id of ['monitor-start','monitor-end'])$(id).max=dateAfter(today(),730);
  let initial=deployed,restored=false;try{const d=JSON.parse(localStorage.getItem(storageKey));if(d?.base===policySignature(deployed)){initial=d.policy;restored=true;$('destination-status').textContent='已恢复上次未同步的本机草稿。';}else localStorage.removeItem(storageKey);}catch{}
  fill(initial,restored&&!dateState.committed());ready=true;$('monitor-controls').disabled=false;$('saved-policy').textContent='上次部署保存的规则：'+summarize(deployed);preview();
- await Promise.allSettled([loadCatalog(),loadFares(false),load(false)]);
+ await Promise.allSettled([loadCatalog(),loadFares(false),load(false),loadAlertStatus()]);
 }catch{$('saved-policy').textContent='基本配置读取失败，请点击刷新重试。';$('monitor-feedback').textContent='无法读取页面数据，请检查网络后重试。';}

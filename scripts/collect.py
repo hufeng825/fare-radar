@@ -13,14 +13,20 @@ except ModuleNotFoundError:
 
 ROOT = Path(__file__).resolve().parents[1]
 UTC = dt.timezone.utc
+TZ = dt.timezone(dt.timedelta(hours=8))
 
-def normalize(row, origin, destination, start, end):
+def normalize(row, origin, destination, start, end, now=None):
     try:
         date = dt.date.fromisoformat(str(row['depart_date'])[:10])
         price = float(row['value'])
         found = dt.datetime.fromisoformat(row['found_at'].replace('Z', '+00:00'))
         stops = int(row['number_of_changes'])
-        if row.get('actual') is False or row.get('return_date') or not start <= date <= end or not 0 < price < 1000000 or stops < 0 or found.tzinfo is None:
+        if (row.get('actual') is False or row.get('return_date')
+                or row.get('trip_class', 0) not in (0, '0')
+                or not start <= date <= end or not 0 < price < 1000000
+                or stops < 0 or found.tzinfo is None):
+            return None
+        if now is not None and not dt.timedelta() <= now - found <= dt.timedelta(hours=48):
             return None
         if row.get('origin') != origin or row.get('destination') != destination:
             return None
@@ -28,22 +34,46 @@ def normalize(row, origin, destination, start, end):
     except (KeyError, ValueError, TypeError, OverflowError):
         return None
 
+def route_ends(routes, policy, base_end):
+    ends = {tuple(route): base_end for route in routes}
+    if not policy['enabled']:
+        return ends
+    departure_end = dt.date.fromisoformat(policy['depart_end'])
+    for home in policy['homes']:
+        for dest in policy['destinations']:
+            if policy['mode'] != 'back':
+                ends[home, dest] = max(base_end, departure_end)
+            if policy['mode'] != 'out':
+                days = policy['max_stay'] if policy['mode'] == 'round' else 0
+                ends[dest, home] = max(base_end, departure_end + dt.timedelta(days=days))
+    return ends
+
+def latest_prices(fares):
+    # Keep the cheapest eligible quote per flight day and stop count. If
+    # prices tie, prefer the latest discovery for the freshness indicator.
+    result = {}
+    for fare in fares:
+        key = (fare['origin'], fare['destination'], fare['date'], fare['stops'])
+        previous = result.get(key)
+        if not previous or (fare['price'], -dt.datetime.fromisoformat(fare['found_at']).timestamp()) < (
+            previous['price'], -dt.datetime.fromisoformat(previous['found_at']).timestamp()
+        ):
+            result[key] = fare
+    return list(result.values())
+
 def main():
     token = os.getenv('TRAVELPAYOUTS_TOKEN')
     if not token:
         raise SystemExit('请先设置 TRAVELPAYOUTS_TOKEN 环境变量或仓库 Secret；已有票价不会被覆盖。')
     config = json.loads((ROOT/'public/data/config.json').read_text())
-    start = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()
+    start = dt.datetime.now(TZ).date()
     end = start + dt.timedelta(days=180)
     policy=json.loads((ROOT/'notifications.json').read_text())
     config=expand_config(config,policy)
-    monitor_end=dt.date.fromisoformat(policy['depart_end'])+dt.timedelta(days=policy['max_stay'] if policy['mode']=='round' else 0)
-    monitored={(h,d) for h in policy['homes'] for d in policy['destinations']}
-    monitored|={(b,a) for a,b in list(monitored)}
+    ends = route_ends(config['routes'], policy, end)
     fares, errors = [], []
     query_count=0
-    for origin,destination in config['routes']:
-        route_end=max(end,monitor_end) if policy['enabled'] and (origin,destination) in monitored else end
+    for (origin, destination), route_end in ends.items():
         months=sorted({(start+dt.timedelta(days=n)).strftime('%Y-%m-01') for n in range((route_end-start).days+1)})
         for month in months:
             query_count+=1
@@ -64,13 +94,17 @@ def main():
                 errors.append(dict(route=f'{origin}-{destination}',month=month,reason='请求失败；未使用旧报价补充'))
             else:
                 for row in payload['data']:
-                    fare = normalize(row,origin,destination,start,route_end)
+                    fare = normalize(row,origin,destination,start,route_end,now=dt.datetime.now(UTC))
                     if fare: fares.append(fare)
             time.sleep(0.35)
     if len(errors)==query_count:
         raise SystemExit('全部请求失败，保留上次数据；请检查 Token 权限和供应商状态。')
-    unique={ (f['origin'],f['destination'],f['date'],f['stops']):f for f in sorted(fares,key=lambda x:x['price'],reverse=True) }
-    result=dict(status='partial' if errors else 'ok',updated_at=dt.datetime.now(UTC).isoformat(),coverage_end=max(end,monitor_end if policy['enabled'] else end).isoformat(),fares=list(unique.values()),errors=errors)
+    finished = dt.datetime.now(UTC)
+    unique = latest_prices(f for f in fares if finished - dt.datetime.fromisoformat(f['found_at']) <= dt.timedelta(hours=48))
+    coverage = {f'{a}-{b}': limit.isoformat() for (a, b), limit in ends.items()}
+    result = dict(status='partial' if errors else 'ok', updated_at=finished.isoformat(),
+                  coverage_start=start.isoformat(), coverage_end=max(ends.values()).isoformat(),
+                  coverage_by_route=coverage, fares=unique, errors=errors)
     target=ROOT/'public/data/fares.json'
     temp=target.with_suffix('.tmp')
     temp.write_text(json.dumps(result,ensure_ascii=False,indent=2))

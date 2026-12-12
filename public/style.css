@@ -13,3 +13,55 @@
 @media(max-width:760px){.monitor-grid{grid-template-columns:1fr}.saved-details>summary{display:block}.saved-details>summary>span:last-child{display:block;margin-top:4px}.origin-block .city-checks{max-width:300px}.monitor-grid fieldset{padding:14px}.destination-search input{font-size:13px}.monitor-direct-control{align-items:start;gap:12px}.monitor-direct-control>span{flex:1}.monitor-direct-control label{white-space:nowrap}.monitor-actions{align-items:start;flex-direction:column}.monitor-actions>div{width:100%}.intro-bar h1{font-size:28px}.monitor-panel .section-title{gap:12px}.monitor-panel .section-title h2{font-size:21px}.destination-chip{padding:7px 10px}.save-help{font-size:11px}}
 
 .applied-range{padding:10px 14px;background:#eef4e8;border-radius:6px;color:#385c31;font-size:14px;font-weight:600;margin:14px 0 8px}.date-preview-actions{display:flex;gap:14px;align-items:center;margin-top:12px}.date-preview-actions>span{font-size:12px;color:#75856b}@media(max-width:760px){.date-preview-actions{align-items:start;flex-direction:column;gap:6px}.applied-range{font-size:13px}}
+
+/* Results come first. Monitoring and notification controls open on demand. */
+:root { --paper: #f0f4f1; --muted: #50675c; }
+.intro-bar { padding: 30px 0 20px; }
+.monitor-panel, .dashboard { box-shadow: 0 4px 24px #153c3508; }
+.monitor-panel .section-title h2 { margin: 0 0 10px; }
+.saved-details { margin-bottom: 12px; }
+.watch-overview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+#watch-summary { margin: 0; max-width: 760px; font-size: 13px; color: var(--muted); }
+.watch-tools { display: flex; gap: 8px; flex-shrink: 0; }
+.watch-tools button, #reload-policy, .more-matches { min-height: 40px; }
+#edit-watch { background: var(--green); border-color: var(--green); color: white; }
+.match-section { padding-bottom: 21px; }
+.match-header h3 { font-size: 22px; }
+.match-header > span { color: var(--muted); }
+.watch-meta { display: flex; flex-wrap: wrap; column-gap: 22px; row-gap: 5px; font-size: 12px; color: var(--muted); }
+#watch-health { margin: 0; color: inherit; font-size: inherit; }
+.result-controls { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0; }
+.result-controls select { min-width: 145px; margin-top: 4px; }
+#monitor-feedback { margin: 10px 0; }
+.monitor-preview-row { border-radius: 12px; margin-top: 10px; }
+.monitor-preview-row p, .match-detail summary { color: var(--muted); }
+.match-booking { text-align: right; }
+.match-booking small { display: block; color: var(--muted); }
+.match-price { color: #9c4a29; line-height: 1.2; }
+.match-booking a { margin-right: 0; }
+.match-detail { margin-top: 2px; }
+.reference-label { font-weight: 600; }
+.more-matches { margin-top: 12px; }
+.coverage-detail { margin-top: 14px; padding: 0 12px; border: 1px solid #e0e8df; border-radius: 8px; }
+.coverage-detail summary { padding: 9px 0; cursor: pointer; }
+.coverage-detail ul { margin: 0 0 10px; padding-left: 20px; color: var(--muted); }
+.coverage-detail li { padding-bottom: 4px; }
+#watch-editor, .advanced-settings { scroll-margin-top: 18px; }
+#watch-editor > summary { font-size: 16px; }
+@media (max-width: 760px) {
+  .watch-overview { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .match-header { display: flex; align-items: center; }
+  .match-header h3 { font-size: 18px; }
+  .result-controls { display: grid; grid-template-columns: 1fr 1fr; }
+  .result-controls select { min-width: 0; }
+  .monitor-preview-row { grid-template-columns: minmax(0, 1fr); }
+  .match-booking { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; text-align: left; }
+  .match-booking a { margin: 0 0 0 auto; }
+  .watch-meta { display: grid; }
+}
