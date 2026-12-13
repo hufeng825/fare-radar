@@ -1,0 +1,16 @@
+[
+  {
+    "name": "杭州、上海 ↔ 大阪",
+    "homes": ["HGH", "SHA"],
+    "destinations": ["OSA"],
+    "regions": [],
+    "budget_cny": 800
+  },
+  {
+    "name": "杭州 ↔ 香港、韩国",
+    "homes": ["HGH"],
+    "destinations": ["HKG"],
+    "regions": ["韩国"],
+    "budget_cny": 500
+  }
+]

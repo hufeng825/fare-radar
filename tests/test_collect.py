@@ -30,6 +30,6 @@ class NormalizeTests(unittest.TestCase):
   base=dt.date(2027,6,10)
   policy=dict(enabled=True, depart_end='2027-12-31', max_stay=14, mode='round', homes=['HGH'], destinations=['OSA'])
   routes=[['HGH','OSA'],['OSA','HGH'],['HGH','CJU']]
-  self.assertEqual(module.route_ends(routes,policy,base),{
+  self.assertEqual(module.route_ends(routes,policy,dt.date(2026,12,12),base),{
    ('HGH','OSA'):dt.date(2027,12,31),('OSA','HGH'):dt.date(2028,1,14),('HGH','CJU'):base
   })

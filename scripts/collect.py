@@ -7,9 +7,11 @@ import time
 import urllib.request
 import urllib.parse
 try:
-    from destinations import expand_config
+    from destinations import catalog, expand_config
+    from oneway import deadline, directions, load_watches
 except ModuleNotFoundError:
-    from scripts.destinations import expand_config
+    from scripts.destinations import catalog, expand_config
+    from scripts.oneway import deadline, directions, load_watches
 
 ROOT = Path(__file__).resolve().parents[1]
 UTC = dt.timezone.utc
@@ -34,7 +36,7 @@ def normalize(row, origin, destination, start, end, now=None):
     except (KeyError, ValueError, TypeError, OverflowError):
         return None
 
-def route_ends(routes, policy, base_end):
+def route_ends(routes, policy, start, base_end, watches=()):
     ends = {tuple(route): base_end for route in routes}
     if not policy['enabled']:
         return ends
@@ -46,6 +48,9 @@ def route_ends(routes, policy, base_end):
             if policy['mode'] != 'out':
                 days = policy['max_stay'] if policy['mode'] == 'round' else 0
                 ends[dest, home] = max(base_end, departure_end + dt.timedelta(days=days))
+    for watch in watches:
+        for route in directions(watch):
+            ends[route] = max(ends.get(route, base_end), deadline(start, watch))
     return ends
 
 def latest_prices(fares):
@@ -70,7 +75,7 @@ def main():
     end = start + dt.timedelta(days=180)
     policy=json.loads((ROOT/'notifications.json').read_text())
     config=expand_config(config,policy)
-    ends = route_ends(config['routes'], policy, end)
+    ends = route_ends(config['routes'], policy, start, end, load_watches(ROOT, catalog()))
     fares, errors = [], []
     query_count=0
     for (origin, destination), route_end in ends.items():

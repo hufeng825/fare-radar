@@ -198,6 +198,17 @@ async function loadAlertStatus() {
  const status = $('alert-status');
  try {
   const report = await json('./data/alerts.json?t='+Date.now(),8000);
+  const watches = $('oneway-status');
+  watches.hidden = !report.one_way?.length;
+  $('oneway-rules').replaceChildren(...(report.one_way || []).map(watch => {
+   const item = element('li');
+   const result = watch.matches == null ? '等待查价' : watch.matches ? `本轮 ${watch.matches} 个达标出发选项` : '本轮暂无达标报价';
+   const wechat = watch.wechat_items ? ` · 微信已受理 ${watch.wechat_items} 条` : '';
+   item.append(element('strong', watch.name), element('span',
+    `单程 ≤ ${cny(watch.budget_cny)} · 未来 ${watch.days} 天 · ${watch.direct_only?'直飞':'可中转'} · 去程和返程分别提醒`),
+    element('small',result+wechat));
+   return item;
+  }));
   const channel = report.channels?.wechat;
   const labels = {
    accepted:`微信平台已受理 ${channel?.count || 0} 条`,

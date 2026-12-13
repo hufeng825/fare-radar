@@ -16,9 +16,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 try:
-    from destinations import expand_config
+    from destinations import catalog, expand_config
+    from oneway import directions, load_watches
 except ModuleNotFoundError:
-    from scripts.destinations import expand_config
+    from scripts.destinations import catalog, expand_config
+    from scripts.oneway import directions, load_watches
 
 ROOT = Path(__file__).resolve().parents[1]
 BRANCH = 'notification-state'
@@ -80,6 +82,13 @@ def candidates(fares, config, routes, now):
             if config['min_stay']<=days<=config['max_stay'] and a['price']+b['price']<=config['budget_cny']:
                 pairs.append(dict(a,price=a['price']+b['price'],outbound_price=a['price'],returnFare=b))
     return sorted(pairs,key=lambda f:f['price'])
+
+def single_leg_candidates(fares, watch, direct_only, now):
+    # Constrain the route set up front. Without a trip mode, candidates()
+    # evaluates each directional fare independently.
+    config = dict(budget_cny=watch['budget_cny'], horizon_days=watch['horizon_days'],
+                  direct_only=direct_only)
+    return candidates(fares, config, set(directions(watch)), now)
 
 def opportunity_order(fare):
     back = fare.get('returnFare', {})
@@ -172,7 +181,8 @@ def message(fares,cities,test=False,markdown=True):
                 f'缓存发现（北京时间） 去 {local_time(f)} / 回 {local_time(back)}'
             ])
         else:
-            lines.extend([f"{f['date']} 出发 · {stops(f)} · 缓存发现 {local_time(f)}（北京时间）",
+            cap = f" · 上限 ¥{f['watch_budget']:g}" if 'watch_budget' in f else ''
+            lines.extend([f"{f['date']} 出发 · 单程 · {stops(f)}{cap} · 缓存发现 {local_time(f)}（北京时间）",
                           link('核实单程', out_link)])
     lines.append(link('查看监控和推送设置', 'https://hufeng825.github.io/fare-radar/'))
     return title,'\n\n'.join(lines)
@@ -242,10 +252,20 @@ def main():
     args=parser.parse_args()
     cfg=json.loads((ROOT/'notifications.json').read_text())
     routecfg=json.loads((ROOT/'public/data/config.json').read_text())
-    routecfg=expand_config(routecfg,cfg)
+    known = catalog()
+    routecfg=expand_config(routecfg,cfg,known)
+    watches = load_watches(ROOT, known)
+    for watch in watches:
+        routecfg = expand_config(routecfg, watch, known)
     now = dt.datetime.now(dt.timezone.utc)
     today = now.astimezone(TZ).date().isoformat()
     report = {'checked_at': now.isoformat(), 'status': 'checking', 'matches': 0, 'channels': {}}
+    if watches:
+        report['one_way'] = [
+            {'name': watch['name'], 'budget_cny': watch['budget_cny'], 'days': watch['horizon_days'],
+             'direct_only': cfg['direct_only'], 'matches': None, 'wechat_items': 0}
+            for watch in watches
+        ]
     def report_status(status):
         if not args.test:
             report['status'] = status
@@ -281,6 +301,10 @@ def main():
             report_status('stale')
             print('Snapshot stale; skipped.');return
         fares=candidates(snapshot['fares'],cfg,{tuple(r) for r in routecfg['routes']},now)
+        for watch, summary in zip(watches, report.get('one_way', [])):
+            rows = single_leg_candidates(snapshot['fares'], watch, cfg['direct_only'], now)
+            summary['matches'] = len({day_key(fare) for fare in rows})
+            fares.extend(dict(fare, watch_budget=watch['budget_cny'], watch_name=watch['name']) for fare in rows)
         report['matches'] = len({day_key(fare) for fare in fares})
     failures=0
     verified_state = False
@@ -304,6 +328,9 @@ def main():
         mark(channel,picked,today)
         store.save(state)
         report['channels'][name] = {'status': 'accepted', 'count': len(picked)}
+        if name == 'wechat':
+            for summary in report.get('one_way', []):
+                summary['wechat_items'] = sum(fare.get('watch_name') == summary['name'] for fare in picked)
         print(name+': provider accepted notification; confirm receipt on your device.')
     report_status('failed' if failures else 'checked')
     if failures: raise SystemExit(1)
