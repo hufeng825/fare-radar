@@ -72,7 +72,7 @@ def main():
         raise SystemExit('请先设置 TRAVELPAYOUTS_TOKEN 环境变量或仓库 Secret；已有票价不会被覆盖。')
     config = json.loads((ROOT/'public/data/config.json').read_text())
     start = dt.datetime.now(TZ).date()
-    end = start + dt.timedelta(days=180)
+    end = start + dt.timedelta(days=365)
     policy=json.loads((ROOT/'notifications.json').read_text())
     config=expand_config(config,policy)
     ends = route_ends(config['routes'], policy, start, end, load_watches(ROOT, catalog()))
@@ -82,7 +82,7 @@ def main():
     import threading
     gate = threading.Lock()
     next_request = [0.]
-    deadline_at = time.monotonic() + 34 * 60
+    deadline_at = time.monotonic() + 36 * 60
     jobs = []
     for (origin, destination), route_end in ends.items():
         month = start.replace(day=1)
@@ -91,6 +91,7 @@ def main():
             month = (month + dt.timedelta(days=32)).replace(day=1)
     jobs.sort()
     query_count = len(jobs)
+    print(f'采集计划：{len(ends)} 个单向城市航线，{query_count} 个航线/月请求，出发日期 {start} 至 {max(ends.values())}。')
     def query_month(job):
         month, origin, destination, route_end = job
         if time.monotonic() >= deadline_at:
@@ -126,13 +127,15 @@ def main():
     finished = dt.datetime.now(UTC)
     unique = latest_prices(f for f in fares if finished - dt.datetime.fromisoformat(f['found_at']) <= dt.timedelta(hours=48))
     coverage = {f'{a}-{b}': limit.isoformat() for (a, b), limit in ends.items()}
+    successful = query_count - len(errors)
     result = dict(status='partial' if errors else 'ok', updated_at=finished.isoformat(),
                   coverage_start=start.isoformat(), coverage_end=max(ends.values()).isoformat(),
-                  coverage_by_route=coverage, fares=unique, errors=errors)
+                  route_count=len(ends), query_count=query_count, successful_queries=successful,
+                  failed_queries=len(errors), coverage_by_route=coverage, fares=unique, errors=errors)
     target=ROOT/'public/data/fares.json'
     temp=target.with_suffix('.tmp')
     temp.write_text(json.dumps(result,ensure_ascii=False,indent=2))
     temp.replace(target)
-    print(f'已更新 {len(unique)} 条缓存报价，{len(errors)} 个查询失败。')
+    print(f'采集完成：{len(unique)} 条有效报价；{successful}/{query_count} 个航线/月请求成功；失败 {len(errors)} 个。')
 
 if __name__=='__main__': main()
