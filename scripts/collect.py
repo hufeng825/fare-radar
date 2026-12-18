@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 UTC = dt.timezone.utc
 TZ = dt.timezone(dt.timedelta(hours=8))
 
-def normalize(row, origin, destination, start, end, now=None):
+def normalize(row, origin, destination, start, end, now=None, collected_at=None):
     try:
         date = dt.date.fromisoformat(str(row['depart_date'])[:10])
         price = float(row['value'])
@@ -32,7 +32,25 @@ def normalize(row, origin, destination, start, end, now=None):
             return None
         if row.get('origin') != origin or row.get('destination') != destination:
             return None
-        return dict(origin=origin, destination=destination, date=date.isoformat(), price=price, currency='CNY', stops=stops, found_at=found.isoformat(), source='Aviasales 缓存', baggage='未提供', taxes='供应商报价，税费待购票页核实')
+        # Month-matrix is a cached price feed, not a bookable flight offer.
+        flight_number = row.get('flight_number') or row.get('flight')
+        airline = row.get('airline') or row.get('airline_name')
+        return dict(
+            origin=origin, destination=destination, date=date.isoformat(),
+            price=price, currency='CNY', stops=stops,
+            found_at=found.isoformat(),
+            collected_at=(collected_at or dt.datetime.now(UTC)).isoformat(),
+            source='Aviasales / Travelpayouts 月度缓存 API',
+            source_endpoint='https://api.travelpayouts.com/v2/prices/month-matrix',
+            source_query=dict(origin=origin, destination=destination, month=date.replace(day=1).isoformat(), currency='cny', one_way=True),
+            source_record_id=str(row.get('id')) if row.get('id') is not None else None,
+            flight_number=str(flight_number) if flight_number else None,
+            airline=str(airline) if airline else None,
+            taxes_status='not_itemized', taxes_cny=None,
+            baggage_status='not_provided', baggage_allowance=None,
+            verification_status='cached_unverified',
+            verification_note='缓存参考价；未验证具体可售航班、税费及行李，需在出票平台重新核价'
+        )
     except (KeyError, ValueError, TypeError, OverflowError):
         return None
 
@@ -77,6 +95,7 @@ def main():
     config=expand_config(config,policy)
     ends = route_ends(config['routes'], policy, start, end, load_watches(ROOT, catalog()))
     fares, errors = [], []
+    collected_at = dt.datetime.now(UTC)
     # Preserve the original request rate, but overlap network latency.
     from concurrent.futures import ThreadPoolExecutor
     import threading
@@ -119,7 +138,7 @@ def main():
                 errors.append(dict(route=f'{origin}-{destination}',month=month,reason='请求失败；未使用旧报价补充'))
             else:
                 for row in payload['data']:
-                    fare = normalize(row,origin,destination,start,route_end,now=dt.datetime.now(UTC))
+                    fare = normalize(row,origin,destination,start,route_end,now=dt.datetime.now(UTC),collected_at=collected_at)
                     if fare: fares.append(fare)
 
     if len(errors)==query_count:
@@ -128,7 +147,7 @@ def main():
     unique = latest_prices(f for f in fares if finished - dt.datetime.fromisoformat(f['found_at']) <= dt.timedelta(hours=48))
     coverage = {f'{a}-{b}': limit.isoformat() for (a, b), limit in ends.items()}
     successful = query_count - len(errors)
-    result = dict(status='partial' if errors else 'ok', updated_at=finished.isoformat(),
+    result = dict(status='partial' if errors else 'ok', updated_at=finished.isoformat(), collected_at=collected_at.isoformat(),
                   coverage_start=start.isoformat(), coverage_end=max(ends.values()).isoformat(),
                   route_count=len(ends), query_count=query_count, successful_queries=successful,
                   failed_queries=len(errors), coverage_by_route=coverage, fares=unique, errors=errors)
