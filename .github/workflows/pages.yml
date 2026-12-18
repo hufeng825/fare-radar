@@ -23,7 +23,7 @@ jobs:
   deploy:
     if: ${{ github.event_name != 'issues' || (github.event.sender.login == github.repository_owner && github.event.issue.user.login == github.repository_owner && github.event.issue.title == '候鸟配置：更新监控规则') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
