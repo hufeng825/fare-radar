@@ -28,8 +28,8 @@ class PolicyTests(unittest.TestCase):
   for values in [['HGH'],['SDJ','SDJ'],['not-a-city'],list(p.catalog())[:13]]:
    with self.assertRaises(ValueError):p.validate(dict(CFG,destinations=values),ROUTES,dt.date(2026,10,26))
  def test_custom_city_expands_both_collectable_directions_and_names(self):
-  expanded=p.expand_config(ROUTES,dict(CFG,destinations=['SDJ']))
+  expanded=p.expand_config(ROUTES,dict(CFG,destinations=['BKK']))
   pairs={tuple(r) for r in expanded['routes']}
-  self.assertTrue({('HGH','SDJ'),('SDJ','HGH'),('SHA','SDJ'),('SDJ','SHA')}<=pairs)
-  self.assertEqual(expanded['cities']['SDJ']['name'],'仙台')
-  self.assertNotIn('SDJ',ROUTES['cities'])
+  self.assertTrue({('HGH','BKK'),('BKK','HGH'),('SHA','BKK'),('BKK','SHA')}<=pairs)
+  self.assertEqual(expanded['cities']['BKK']['name'],'曼谷')
+  self.assertNotIn('BKK',ROUTES['cities'])

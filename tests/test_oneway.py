@@ -27,11 +27,11 @@ class SingleLegTests(unittest.TestCase):
             fare('SEL', 'HGH', 410, stops=1), fare('SHA', 'SEL', 410),
             fare('HGH', 'FUK', 350)
         ]
-        osaka, hong_kong_korea = [notify.single_leg_candidates(rows, watch, True, NOW) for watch in WATCHES]
-        self.assertEqual([(r['origin'], r['destination']) for r in osaka], [('OSA','HGH'), ('SHA','OSA')])
-        self.assertEqual([(r['origin'], r['destination']) for r in hong_kong_korea],
-                         [('HGH','TAE'), ('CJU','HGH'), ('HGH','HKG')])
-        self.assertTrue(all('returnFare' not in r for r in osaka + hong_kong_korea))
+        matches = {(r['origin'], r['destination']) for watch in WATCHES
+                   for r in notify.single_leg_candidates(rows, watch, True, NOW)}
+        self.assertEqual(matches, {('HGH','TAE'), ('CJU','HGH'), ('HGH','HKG'), ('SHA','SEL'), ('HGH','FUK')})
+        self.assertTrue(any(r['origin']=='SEL' for w in WATCHES for r in notify.single_leg_candidates(rows,w,False,NOW)))
+        self.assertEqual(len({pair for w in WATCHES for pair in oneway.directions(w)}),348)
 
     def test_extends_both_directions_without_truncating_existing_roundtrip_request(self):
         policy = dict(enabled=True, mode='round', homes=['SHA'], destinations=['OSA'],

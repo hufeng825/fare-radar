@@ -2,125 +2,717 @@
   "cities": {
     "HGH": {
       "name": "杭州",
-      "region": "中国"
+      "region": "中国",
+      "airports": [
+        "HGH"
+      ]
     },
     "SHA": {
       "name": "上海",
-      "region": "中国"
+      "region": "中国",
+      "airports": [
+        "PVG",
+        "SHA"
+      ]
     },
     "TYO": {
       "name": "东京",
-      "region": "日本"
+      "region": "日本",
+      "airports": [
+        "NRT",
+        "LMJ",
+        "HND"
+      ]
     },
     "OSA": {
       "name": "大阪",
-      "region": "日本"
+      "region": "日本",
+      "airports": [
+        "ITM",
+        "UKB",
+        "KIX"
+      ]
     },
     "NGO": {
       "name": "名古屋",
-      "region": "日本"
+      "region": "日本",
+      "airports": [
+        "NGO",
+        "NKM"
+      ]
     },
     "FUK": {
       "name": "福冈",
-      "region": "日本"
+      "region": "日本",
+      "airports": [
+        "FUK"
+      ]
     },
     "SPK": {
       "name": "札幌",
-      "region": "日本"
+      "region": "日本",
+      "airports": [
+        "CTS",
+        "OKD"
+      ]
     },
     "OKA": {
       "name": "冲绳",
-      "region": "日本"
+      "region": "日本",
+      "airports": [
+        "OKA"
+      ]
     },
     "HKG": {
       "name": "香港",
-      "region": "香港"
+      "region": "香港",
+      "airports": [
+        "HKG",
+        "XJH"
+      ]
     },
     "SEL": {
       "name": "首尔",
-      "region": "韩国"
+      "region": "韩国",
+      "airports": [
+        "ICN",
+        "GMP"
+      ]
     },
     "PUS": {
       "name": "釜山",
-      "region": "韩国"
+      "region": "韩国",
+      "airports": [
+        "PUS"
+      ]
     },
     "CJU": {
       "name": "济州",
-      "region": "韩国"
+      "region": "韩国",
+      "airports": [
+        "CJU"
+      ]
+    },
+    "AKJ": {
+      "name": "旭川",
+      "region": "日本",
+      "airports": [
+        "AKJ"
+      ]
+    },
+    "AOJ": {
+      "name": "青森",
+      "region": "日本",
+      "airports": [
+        "AOJ"
+      ]
+    },
+    "ASJ": {
+      "name": "奄美大岛",
+      "region": "日本",
+      "airports": [
+        "ASJ"
+      ]
+    },
+    "AXT": {
+      "name": "秋田",
+      "region": "日本",
+      "airports": [
+        "AXT"
+      ]
+    },
+    "CJJ": {
+      "name": "青州",
+      "region": "韩国",
+      "airports": [
+        "CJJ"
+      ]
+    },
+    "FKS": {
+      "name": "福岛",
+      "region": "日本",
+      "airports": [
+        "FKS"
+      ]
+    },
+    "FSZ": {
+      "name": "Shizuoka",
+      "region": "日本",
+      "airports": [
+        "FSZ"
+      ]
+    },
+    "FUJ": {
+      "name": "福江",
+      "region": "日本",
+      "airports": [
+        "FUJ"
+      ]
+    },
+    "GAJ": {
+      "name": "山形",
+      "region": "日本",
+      "airports": [
+        "GAJ"
+      ]
+    },
+    "HAC": {
+      "name": "八丈岛",
+      "region": "日本",
+      "airports": [
+        "HAC"
+      ]
+    },
+    "HIJ": {
+      "name": "广岛",
+      "region": "日本",
+      "airports": [
+        "HIJ"
+      ]
+    },
+    "HIN": {
+      "name": "晋州",
+      "region": "韩国",
+      "airports": [
+        "HIN"
+      ]
+    },
+    "HKD": {
+      "name": "函馆",
+      "region": "日本",
+      "airports": [
+        "HKD"
+      ]
+    },
+    "HNA": {
+      "name": "盛冈",
+      "region": "日本",
+      "airports": [
+        "HNA"
+      ]
+    },
+    "HSG": {
+      "name": "佐贺",
+      "region": "日本",
+      "airports": [
+        "HSG"
+      ]
+    },
+    "IBR": {
+      "name": "Ibaraki",
+      "region": "日本",
+      "airports": [
+        "IBR"
+      ]
+    },
+    "IKI": {
+      "name": "壹岐",
+      "region": "日本",
+      "airports": [
+        "IKI"
+      ]
+    },
+    "ISG": {
+      "name": "右垣",
+      "region": "日本",
+      "airports": [
+        "ISG"
+      ]
+    },
+    "IWJ": {
+      "name": "石见",
+      "region": "日本",
+      "airports": [
+        "IWJ"
+      ]
+    },
+    "IWK": {
+      "name": "Iwakuni",
+      "region": "日本",
+      "airports": [
+        "IWK"
+      ]
+    },
+    "IZO": {
+      "name": "出云",
+      "region": "日本",
+      "airports": [
+        "IZO"
+      ]
+    },
+    "KCZ": {
+      "name": "高知",
+      "region": "日本",
+      "airports": [
+        "KCZ"
+      ]
+    },
+    "KIJ": {
+      "name": "新泻",
+      "region": "日本",
+      "airports": [
+        "KIJ"
+      ]
+    },
+    "KKJ": {
+      "name": "北九州",
+      "region": "日本",
+      "airports": [
+        "KKJ"
+      ]
+    },
+    "KKX": {
+      "name": "喜界岛",
+      "region": "日本",
+      "airports": [
+        "KKX"
+      ]
+    },
+    "KMI": {
+      "name": "宫崎",
+      "region": "日本",
+      "airports": [
+        "KMI"
+      ]
+    },
+    "KMJ": {
+      "name": "熊本",
+      "region": "日本",
+      "airports": [
+        "KMJ"
+      ]
+    },
+    "KMQ": {
+      "name": "小松",
+      "region": "日本",
+      "airports": [
+        "KMQ"
+      ]
+    },
+    "KOJ": {
+      "name": "鹿儿岛",
+      "region": "日本",
+      "airports": [
+        "KOJ"
+      ]
+    },
+    "KPO": {
+      "name": "浦项",
+      "region": "韩国",
+      "airports": [
+        "KPO"
+      ]
+    },
+    "KTD": {
+      "name": "北大东岛",
+      "region": "日本",
+      "airports": [
+        "KTD"
+      ]
+    },
+    "KUH": {
+      "name": "钏路",
+      "region": "日本",
+      "airports": [
+        "KUH"
+      ]
+    },
+    "KUM": {
+      "name": "屋久岛",
+      "region": "日本",
+      "airports": [
+        "KUM"
+      ]
+    },
+    "KUV": {
+      "name": "群山",
+      "region": "韩国",
+      "airports": [
+        "KUV"
+      ]
+    },
+    "KWJ": {
+      "name": "光州",
+      "region": "韩国",
+      "airports": [
+        "KWJ"
+      ]
+    },
+    "MBE": {
+      "name": "纹別",
+      "region": "日本",
+      "airports": [
+        "MBE"
+      ]
+    },
+    "MMB": {
+      "name": "女満別",
+      "region": "日本",
+      "airports": [
+        "MMB"
+      ]
+    },
+    "MMD": {
+      "name": "南大东岛",
+      "region": "日本",
+      "airports": [
+        "MMD"
+      ]
+    },
+    "MMJ": {
+      "name": "松本",
+      "region": "日本",
+      "airports": [
+        "MMJ"
+      ]
+    },
+    "MMY": {
+      "name": "Miyakojima",
+      "region": "日本",
+      "airports": [
+        "MMY"
+      ]
+    },
+    "MSJ": {
+      "name": "三泽",
+      "region": "日本",
+      "airports": [
+        "MSJ"
+      ]
+    },
+    "MWX": {
+      "name": "Muan",
+      "region": "韩国",
+      "airports": [
+        "MWX"
+      ]
+    },
+    "MYJ": {
+      "name": "松山",
+      "region": "日本",
+      "airports": [
+        "MYJ"
+      ]
+    },
+    "NGS": {
+      "name": "长崎",
+      "region": "日本",
+      "airports": [
+        "NGS"
+      ]
+    },
+    "NTQ": {
+      "name": "Wajima",
+      "region": "日本",
+      "airports": [
+        "NTQ"
+      ]
+    },
+    "OBO": {
+      "name": "带广",
+      "region": "日本",
+      "airports": [
+        "OBO"
+      ]
+    },
+    "OGN": {
+      "name": "与那国岛",
+      "region": "日本",
+      "airports": [
+        "OGN"
+      ]
+    },
+    "OIR": {
+      "name": "奥尻",
+      "region": "日本",
+      "airports": [
+        "OIR"
+      ]
+    },
+    "OIT": {
+      "name": "大分",
+      "region": "日本",
+      "airports": [
+        "OIT"
+      ]
+    },
+    "OKE": {
+      "name": "沖永良部",
+      "region": "日本",
+      "airports": [
+        "OKE"
+      ]
+    },
+    "OKI": {
+      "name": "奥基岛",
+      "region": "日本",
+      "airports": [
+        "OKI"
+      ]
+    },
+    "OKJ": {
+      "name": "冈山",
+      "region": "日本",
+      "airports": [
+        "OKJ"
+      ]
+    },
+    "ONJ": {
+      "name": "大馆能代",
+      "region": "日本",
+      "airports": [
+        "ONJ"
+      ]
+    },
+    "RIS": {
+      "name": "利尻岛",
+      "region": "日本",
+      "airports": [
+        "RIS"
+      ]
+    },
+    "RNJ": {
+      "name": "与论岛",
+      "region": "日本",
+      "airports": [
+        "RNJ"
+      ]
+    },
+    "RSU": {
+      "name": "丽水",
+      "region": "韩国",
+      "airports": [
+        "RSU"
+      ]
+    },
+    "SDJ": {
+      "name": "仙台",
+      "region": "日本",
+      "airports": [
+        "SDJ"
+      ]
+    },
+    "SHB": {
+      "name": "中標津",
+      "region": "日本",
+      "airports": [
+        "SHB"
+      ]
+    },
+    "SHI": {
+      "name": "下地岛",
+      "region": "日本",
+      "airports": [
+        "SHI"
+      ]
+    },
+    "SHM": {
+      "name": "南辉",
+      "region": "日本",
+      "airports": [
+        "SHM"
+      ]
+    },
+    "SYO": {
+      "name": "庄內",
+      "region": "日本",
+      "airports": [
+        "SYO"
+      ]
+    },
+    "TAE": {
+      "name": "大邱",
+      "region": "韩国",
+      "airports": [
+        "TAE"
+      ]
+    },
+    "TAK": {
+      "name": "高松",
+      "region": "日本",
+      "airports": [
+        "TAK"
+      ]
+    },
+    "TJH": {
+      "name": "丰冈",
+      "region": "日本",
+      "airports": [
+        "TJH"
+      ]
+    },
+    "TKN": {
+      "name": "德之岛",
+      "region": "日本",
+      "airports": [
+        "TKN"
+      ]
+    },
+    "TKS": {
+      "name": "德岛",
+      "region": "日本",
+      "airports": [
+        "TKS"
+      ]
+    },
+    "TNE": {
+      "name": "种子岛",
+      "region": "日本",
+      "airports": [
+        "TNE"
+      ]
+    },
+    "TOY": {
+      "name": "富山",
+      "region": "日本",
+      "airports": [
+        "TOY"
+      ]
+    },
+    "TSJ": {
+      "name": "津岛市",
+      "region": "日本",
+      "airports": [
+        "TSJ"
+      ]
+    },
+    "TTJ": {
+      "name": "乌取",
+      "region": "日本",
+      "airports": [
+        "TTJ"
+      ]
+    },
+    "UBJ": {
+      "name": "宇部",
+      "region": "日本",
+      "airports": [
+        "UBJ"
+      ]
+    },
+    "UEO": {
+      "name": "久米岛",
+      "region": "日本",
+      "airports": [
+        "UEO"
+      ]
+    },
+    "USN": {
+      "name": "蔚山",
+      "region": "韩国",
+      "airports": [
+        "USN"
+      ]
+    },
+    "WJU": {
+      "name": "原州市",
+      "region": "韩国",
+      "airports": [
+        "WJU"
+      ]
+    },
+    "WKJ": {
+      "name": "稚内",
+      "region": "日本",
+      "airports": [
+        "WKJ"
+      ]
+    },
+    "YGJ": {
+      "name": "米子",
+      "region": "日本",
+      "airports": [
+        "YGJ"
+      ]
+    },
+    "YNY": {
+      "name": "Yangyang",
+      "region": "韩国",
+      "airports": [
+        "YNY"
+      ]
     }
   },
   "routes": [
     [
       "HGH",
-      "TYO"
+      "AKJ"
     ],
     [
-      "TYO",
+      "AKJ",
       "HGH"
+    ],
+    [
+      "SHA",
+      "AKJ"
+    ],
+    [
+      "AKJ",
+      "SHA"
     ],
     [
       "HGH",
-      "OSA"
+      "AOJ"
     ],
     [
-      "OSA",
+      "AOJ",
       "HGH"
+    ],
+    [
+      "SHA",
+      "AOJ"
+    ],
+    [
+      "AOJ",
+      "SHA"
     ],
     [
       "HGH",
-      "NGO"
+      "ASJ"
     ],
     [
-      "NGO",
+      "ASJ",
       "HGH"
+    ],
+    [
+      "SHA",
+      "ASJ"
+    ],
+    [
+      "ASJ",
+      "SHA"
     ],
     [
       "HGH",
-      "FUK"
+      "AXT"
     ],
     [
-      "FUK",
+      "AXT",
       "HGH"
+    ],
+    [
+      "SHA",
+      "AXT"
+    ],
+    [
+      "AXT",
+      "SHA"
     ],
     [
       "HGH",
-      "SPK"
+      "CJJ"
     ],
     [
-      "SPK",
+      "CJJ",
       "HGH"
     ],
     [
-      "HGH",
-      "OKA"
+      "SHA",
+      "CJJ"
     ],
     [
-      "OKA",
-      "HGH"
-    ],
-    [
-      "HGH",
-      "HKG"
-    ],
-    [
-      "HKG",
-      "HGH"
-    ],
-    [
-      "HGH",
-      "SEL"
-    ],
-    [
-      "SEL",
-      "HGH"
-    ],
-    [
-      "HGH",
-      "PUS"
-    ],
-    [
-      "PUS",
-      "HGH"
+      "CJJ",
+      "SHA"
     ],
     [
       "HGH",
@@ -132,27 +724,67 @@
     ],
     [
       "SHA",
-      "TYO"
+      "CJU"
     ],
     [
-      "TYO",
+      "CJU",
       "SHA"
+    ],
+    [
+      "HGH",
+      "FKS"
+    ],
+    [
+      "FKS",
+      "HGH"
     ],
     [
       "SHA",
-      "OSA"
+      "FKS"
     ],
     [
-      "OSA",
+      "FKS",
       "SHA"
+    ],
+    [
+      "HGH",
+      "FSZ"
+    ],
+    [
+      "FSZ",
+      "HGH"
     ],
     [
       "SHA",
-      "NGO"
+      "FSZ"
     ],
     [
-      "NGO",
+      "FSZ",
       "SHA"
+    ],
+    [
+      "HGH",
+      "FUJ"
+    ],
+    [
+      "FUJ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "FUJ"
+    ],
+    [
+      "FUJ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "FUK"
+    ],
+    [
+      "FUK",
+      "HGH"
     ],
     [
       "SHA",
@@ -163,6 +795,942 @@
       "SHA"
     ],
     [
+      "HGH",
+      "GAJ"
+    ],
+    [
+      "GAJ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "GAJ"
+    ],
+    [
+      "GAJ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "HAC"
+    ],
+    [
+      "HAC",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "HAC"
+    ],
+    [
+      "HAC",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "HIJ"
+    ],
+    [
+      "HIJ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "HIJ"
+    ],
+    [
+      "HIJ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "HIN"
+    ],
+    [
+      "HIN",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "HIN"
+    ],
+    [
+      "HIN",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "HKD"
+    ],
+    [
+      "HKD",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "HKD"
+    ],
+    [
+      "HKD",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "HKG"
+    ],
+    [
+      "HKG",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "HKG"
+    ],
+    [
+      "HKG",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "HNA"
+    ],
+    [
+      "HNA",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "HNA"
+    ],
+    [
+      "HNA",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "HSG"
+    ],
+    [
+      "HSG",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "HSG"
+    ],
+    [
+      "HSG",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "IBR"
+    ],
+    [
+      "IBR",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "IBR"
+    ],
+    [
+      "IBR",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "IKI"
+    ],
+    [
+      "IKI",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "IKI"
+    ],
+    [
+      "IKI",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "ISG"
+    ],
+    [
+      "ISG",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "ISG"
+    ],
+    [
+      "ISG",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "IWJ"
+    ],
+    [
+      "IWJ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "IWJ"
+    ],
+    [
+      "IWJ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "IWK"
+    ],
+    [
+      "IWK",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "IWK"
+    ],
+    [
+      "IWK",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "IZO"
+    ],
+    [
+      "IZO",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "IZO"
+    ],
+    [
+      "IZO",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "KCZ"
+    ],
+    [
+      "KCZ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "KCZ"
+    ],
+    [
+      "KCZ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "KIJ"
+    ],
+    [
+      "KIJ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "KIJ"
+    ],
+    [
+      "KIJ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "KKJ"
+    ],
+    [
+      "KKJ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "KKJ"
+    ],
+    [
+      "KKJ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "KKX"
+    ],
+    [
+      "KKX",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "KKX"
+    ],
+    [
+      "KKX",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "KMI"
+    ],
+    [
+      "KMI",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "KMI"
+    ],
+    [
+      "KMI",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "KMJ"
+    ],
+    [
+      "KMJ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "KMJ"
+    ],
+    [
+      "KMJ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "KMQ"
+    ],
+    [
+      "KMQ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "KMQ"
+    ],
+    [
+      "KMQ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "KOJ"
+    ],
+    [
+      "KOJ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "KOJ"
+    ],
+    [
+      "KOJ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "KPO"
+    ],
+    [
+      "KPO",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "KPO"
+    ],
+    [
+      "KPO",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "KTD"
+    ],
+    [
+      "KTD",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "KTD"
+    ],
+    [
+      "KTD",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "KUH"
+    ],
+    [
+      "KUH",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "KUH"
+    ],
+    [
+      "KUH",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "KUM"
+    ],
+    [
+      "KUM",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "KUM"
+    ],
+    [
+      "KUM",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "KUV"
+    ],
+    [
+      "KUV",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "KUV"
+    ],
+    [
+      "KUV",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "KWJ"
+    ],
+    [
+      "KWJ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "KWJ"
+    ],
+    [
+      "KWJ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "MBE"
+    ],
+    [
+      "MBE",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "MBE"
+    ],
+    [
+      "MBE",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "MMB"
+    ],
+    [
+      "MMB",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "MMB"
+    ],
+    [
+      "MMB",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "MMD"
+    ],
+    [
+      "MMD",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "MMD"
+    ],
+    [
+      "MMD",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "MMJ"
+    ],
+    [
+      "MMJ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "MMJ"
+    ],
+    [
+      "MMJ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "MMY"
+    ],
+    [
+      "MMY",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "MMY"
+    ],
+    [
+      "MMY",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "MSJ"
+    ],
+    [
+      "MSJ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "MSJ"
+    ],
+    [
+      "MSJ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "MWX"
+    ],
+    [
+      "MWX",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "MWX"
+    ],
+    [
+      "MWX",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "MYJ"
+    ],
+    [
+      "MYJ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "MYJ"
+    ],
+    [
+      "MYJ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "NGO"
+    ],
+    [
+      "NGO",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "NGO"
+    ],
+    [
+      "NGO",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "NGS"
+    ],
+    [
+      "NGS",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "NGS"
+    ],
+    [
+      "NGS",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "NTQ"
+    ],
+    [
+      "NTQ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "NTQ"
+    ],
+    [
+      "NTQ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "OBO"
+    ],
+    [
+      "OBO",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "OBO"
+    ],
+    [
+      "OBO",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "OGN"
+    ],
+    [
+      "OGN",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "OGN"
+    ],
+    [
+      "OGN",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "OIR"
+    ],
+    [
+      "OIR",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "OIR"
+    ],
+    [
+      "OIR",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "OIT"
+    ],
+    [
+      "OIT",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "OIT"
+    ],
+    [
+      "OIT",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "OKA"
+    ],
+    [
+      "OKA",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "OKA"
+    ],
+    [
+      "OKA",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "OKE"
+    ],
+    [
+      "OKE",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "OKE"
+    ],
+    [
+      "OKE",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "OKI"
+    ],
+    [
+      "OKI",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "OKI"
+    ],
+    [
+      "OKI",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "OKJ"
+    ],
+    [
+      "OKJ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "OKJ"
+    ],
+    [
+      "OKJ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "ONJ"
+    ],
+    [
+      "ONJ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "ONJ"
+    ],
+    [
+      "ONJ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "OSA"
+    ],
+    [
+      "OSA",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "OSA"
+    ],
+    [
+      "OSA",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "PUS"
+    ],
+    [
+      "PUS",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "PUS"
+    ],
+    [
+      "PUS",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "RIS"
+    ],
+    [
+      "RIS",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "RIS"
+    ],
+    [
+      "RIS",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "RNJ"
+    ],
+    [
+      "RNJ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "RNJ"
+    ],
+    [
+      "RNJ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "RSU"
+    ],
+    [
+      "RSU",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "RSU"
+    ],
+    [
+      "RSU",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "SDJ"
+    ],
+    [
+      "SDJ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "SDJ"
+    ],
+    [
+      "SDJ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "SEL"
+    ],
+    [
+      "SEL",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "SEL"
+    ],
+    [
+      "SEL",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "SHB"
+    ],
+    [
+      "SHB",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "SHB"
+    ],
+    [
+      "SHB",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "SHI"
+    ],
+    [
+      "SHI",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "SHI"
+    ],
+    [
+      "SHI",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "SHM"
+    ],
+    [
+      "SHM",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "SHM"
+    ],
+    [
+      "SHM",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "SPK"
+    ],
+    [
+      "SPK",
+      "HGH"
+    ],
+    [
       "SHA",
       "SPK"
     ],
@@ -171,11 +1739,291 @@
       "SHA"
     ],
     [
-      "SHA",
-      "OKA"
+      "HGH",
+      "SYO"
     ],
     [
-      "OKA",
+      "SYO",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "SYO"
+    ],
+    [
+      "SYO",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "TAE"
+    ],
+    [
+      "TAE",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "TAE"
+    ],
+    [
+      "TAE",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "TAK"
+    ],
+    [
+      "TAK",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "TAK"
+    ],
+    [
+      "TAK",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "TJH"
+    ],
+    [
+      "TJH",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "TJH"
+    ],
+    [
+      "TJH",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "TKN"
+    ],
+    [
+      "TKN",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "TKN"
+    ],
+    [
+      "TKN",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "TKS"
+    ],
+    [
+      "TKS",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "TKS"
+    ],
+    [
+      "TKS",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "TNE"
+    ],
+    [
+      "TNE",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "TNE"
+    ],
+    [
+      "TNE",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "TOY"
+    ],
+    [
+      "TOY",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "TOY"
+    ],
+    [
+      "TOY",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "TSJ"
+    ],
+    [
+      "TSJ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "TSJ"
+    ],
+    [
+      "TSJ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "TTJ"
+    ],
+    [
+      "TTJ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "TTJ"
+    ],
+    [
+      "TTJ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "TYO"
+    ],
+    [
+      "TYO",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "TYO"
+    ],
+    [
+      "TYO",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "UBJ"
+    ],
+    [
+      "UBJ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "UBJ"
+    ],
+    [
+      "UBJ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "UEO"
+    ],
+    [
+      "UEO",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "UEO"
+    ],
+    [
+      "UEO",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "USN"
+    ],
+    [
+      "USN",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "USN"
+    ],
+    [
+      "USN",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "WJU"
+    ],
+    [
+      "WJU",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "WJU"
+    ],
+    [
+      "WJU",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "WKJ"
+    ],
+    [
+      "WKJ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "WKJ"
+    ],
+    [
+      "WKJ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "YGJ"
+    ],
+    [
+      "YGJ",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "YGJ"
+    ],
+    [
+      "YGJ",
+      "SHA"
+    ],
+    [
+      "HGH",
+      "YNY"
+    ],
+    [
+      "YNY",
+      "HGH"
+    ],
+    [
+      "SHA",
+      "YNY"
+    ],
+    [
+      "YNY",
       "SHA"
     ]
   ]

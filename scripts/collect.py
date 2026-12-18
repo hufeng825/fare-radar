@@ -77,31 +77,50 @@ def main():
     config=expand_config(config,policy)
     ends = route_ends(config['routes'], policy, start, end, load_watches(ROOT, catalog()))
     fares, errors = [], []
-    query_count=0
+    # Preserve the original request rate, but overlap network latency.
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+    gate = threading.Lock()
+    next_request = [0.]
+    deadline_at = time.monotonic() + 34 * 60
+    jobs = []
     for (origin, destination), route_end in ends.items():
-        months=sorted({(start+dt.timedelta(days=n)).strftime('%Y-%m-01') for n in range((route_end-start).days+1)})
-        for month in months:
-            query_count+=1
-            query = urllib.parse.urlencode(dict(origin=origin,destination=destination,month=month,currency='cny',one_way='true',show_to_affiliates='false',limit=31))
-            request = urllib.request.Request('https://api.travelpayouts.com/v2/prices/month-matrix?'+query,headers={'X-Access-Token':token})
-            payload = None
-            for attempt in range(3):
-                try:
-                    with urllib.request.urlopen(request,timeout=25) as response:
-                        payload = json.load(response)
-                    if payload.get('success') is not True or not isinstance(payload.get('data'),list):
-                        raise ValueError('invalid response')
-                    break
-                except Exception:
-                    payload = None
-                    time.sleep(2**attempt)
+        month = start.replace(day=1)
+        while month <= route_end:
+            jobs.append((month.isoformat(), origin, destination, route_end))
+            month = (month + dt.timedelta(days=32)).replace(day=1)
+    jobs.sort()
+    query_count = len(jobs)
+    def query_month(job):
+        month, origin, destination, route_end = job
+        if time.monotonic() >= deadline_at:
+            return None
+        query = urllib.parse.urlencode(dict(origin=origin,destination=destination,month=month,currency='cny',one_way='true',show_to_affiliates='false',limit=31))
+        request = urllib.request.Request('https://api.travelpayouts.com/v2/prices/month-matrix?'+query,headers={'X-Access-Token':token})
+        payload = None
+        for attempt in range(2):
+            with gate:
+                time.sleep(max(0, next_request[0] - time.monotonic()))
+                next_request[0] = time.monotonic() + 0.35
+            try:
+                with urllib.request.urlopen(request,timeout=10) as response:
+                    payload = json.load(response)
+                if payload.get('success') is not True or not isinstance(payload.get('data'),list):
+                    raise ValueError('invalid response')
+                break
+            except Exception:
+                payload = None
+                time.sleep(2**attempt)
+        return payload
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        for (month, origin, destination, route_end), payload in zip(jobs, pool.map(query_month, jobs)):
             if payload is None:
                 errors.append(dict(route=f'{origin}-{destination}',month=month,reason='请求失败；未使用旧报价补充'))
             else:
                 for row in payload['data']:
                     fare = normalize(row,origin,destination,start,route_end,now=dt.datetime.now(UTC))
                     if fare: fares.append(fare)
-            time.sleep(0.35)
+
     if len(errors)==query_count:
         raise SystemExit('全部请求失败，保留上次数据；请检查 Token 权限和供应商状态。')
     finished = dt.datetime.now(UTC)

@@ -1,16 +1,38 @@
 [
   {
-    "name": "杭州、上海 ↔ 大阪",
-    "homes": ["HGH", "SHA"],
-    "destinations": ["OSA"],
-    "regions": [],
-    "budget_cny": 800
+    "name": "杭沪 ↔ 日本",
+    "homes": [
+      "HGH",
+      "SHA"
+    ],
+    "destinations": [],
+    "regions": [
+      "日本"
+    ],
+    "budget_cny": 500
   },
   {
-    "name": "杭州 ↔ 香港、韩国",
-    "homes": ["HGH"],
-    "destinations": ["HKG"],
-    "regions": ["韩国"],
+    "name": "杭沪 ↔ 韩国",
+    "homes": [
+      "HGH",
+      "SHA"
+    ],
+    "destinations": [],
+    "regions": [
+      "韩国"
+    ],
+    "budget_cny": 500
+  },
+  {
+    "name": "杭沪 ↔ 香港",
+    "homes": [
+      "HGH",
+      "SHA"
+    ],
+    "destinations": [],
+    "regions": [
+      "香港"
+    ],
     "budget_cny": 500
   }
 ]

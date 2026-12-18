@@ -117,7 +117,7 @@ def select(fares, channel, config, today):
         previous = previous_by_day.get(group)
         if previous is not None and previous - fare['price'] < config['min_drop_cny']:
             continue
-        route = (fare['origin'], fare['destination'])
+        route = (fare['origin'], fare['destination'], bool(fare.get('returnFare')))
         if len(by_route[route]) < per_route:
             by_route[route].append(dict(fare, alert_drop=previous - fare['price']) if previous is not None else fare)
     picked = []
@@ -163,7 +163,7 @@ def message(fares,cities,test=False,markdown=True):
     def local_time(fare):
         found = dt.datetime.fromisoformat(fare['found_at'].replace('Z', '+00:00'))
         return found.astimezone(TZ).strftime('%m-%d %H:%M')
-    lines = ['人民币 / 成人经济舱 · 用户搜索缓存 · 购票前复核']
+    lines = ['人民币 / 成人经济舱 · 搜索缓存，机场、含税实付和余票待核实']
     for f in fares:
         a, b = cities[f['origin']]['name'], cities[f['destination']]['name']
         back = f.get('returnFare')
@@ -184,7 +184,7 @@ def message(fares,cities,test=False,markdown=True):
             cap = f" · 上限 ¥{f['watch_budget']:g}" if 'watch_budget' in f else ''
             lines.extend([f"{f['date']} 出发 · 单程 · {stops(f)}{cap} · 缓存发现 {local_time(f)}（北京时间）",
                           link('核实单程', out_link)])
-    lines.append(link('查看监控和推送设置', 'https://hufeng825.github.io/fare-radar/'))
+    lines.append(link('查看各地低价排行', 'https://hufeng825.github.io/fare-radar/'))
     return title,'\n\n'.join(lines)
 
 def send_email(title,body):
@@ -305,12 +305,28 @@ def main():
             rows = single_leg_candidates(snapshot['fares'], watch, cfg['direct_only'], now)
             summary['matches'] = len({day_key(fare) for fare in rows})
             fares.extend(dict(fare, watch_budget=watch['budget_cny'], watch_name=watch['name']) for fare in rows)
+        # Cross-region rolling pairs are independent of the optional custom watch.
+        if watches:
+            all_dest = sorted({d for watch in watches for d in watch['destinations']})
+            rolling = dict(cfg, homes=['HGH','SHA'], destinations=all_dest, mode='round',
+                           depart_start=today, depart_end=(now.astimezone(TZ).date()+dt.timedelta(days=365)).isoformat(),
+                           budget_cny=1000, per_leg_budget_cny=1000, min_stay=3, max_stay=14)
+            fares.extend(candidates(snapshot['fares'], rolling, {tuple(r) for r in routecfg['routes']}, now))
         report['matches'] = len({day_key(fare) for fare in fares})
     failures=0
     verified_state = False
     for name,target,send in enabled:
         channel=state['channels'].setdefault(name+':'+target,{})
         picked=select(fares,channel,cfg,today)
+        if not args.test and fares:
+            def category(f):
+                return 'round' if f.get('returnFare') else 'out' if f['origin'] in ('HGH','SHA') else 'back'
+            leaders = []
+            for kind in ('out','back','round'):
+                options = select([f for f in fares if category(f)==kind],channel,cfg,today)
+                leaders.extend(options[:1])
+            reserved = {day_key(f) for f in leaders}
+            picked = sorted((leaders + [f for f in picked if day_key(f) not in reserved])[:cfg['max_items_per_digest']],key=opportunity_order)
         limited=channel.get('day')==today and channel.get('digests',0)>=cfg['max_digests_per_day']
         if limited or (not picked and not args.test):
             report['channels'][name]['status'] = 'daily_limit' if limited else 'already_seen' if fares else 'no_match'
