@@ -4,7 +4,8 @@ const $=id=>document.getElementById(id),val=id=>$(id).value,labels=['去程','�
 let mode=0,limit=20,cities={},snap,rows=[],status='正在读取快照…'
 const home=c=>['HGH','SHA'].includes(c),name=c=>cities[c]?.name||c
 const group=c=>[name(c),c,...(cities[c]?.airports||[]),...({OSA:['神户','关西','伊丹'],TYO:['成田','羽田'],SEL:['仁川','金浦'],SPK:['新千岁']}[c]||[])].join(' ').toUpperCase()
-const el=(k,v)=>{let e=document.createElement(k);e.textContent=v;return e}
+const el=(k,v,cls)=>{let e=document.createElement(k);e.textContent=v;if(cls)e.className=cls;return e}
+function meta(f){const bits=[];bits.push(el('span',f.stops===0?'直飞':Number.isInteger(f.stops)?`${f.stops} 次中转`:'中转信息待核','tag '+(f.stops===0?'direct':Number.isInteger(f.stops)?'transfer':'unknown')));const mins=f.duration_minutes??f.duration??f.fly_duration;if(Number.isFinite(Number(mins))&&Number(mins)>0){const n=Number(mins);bits.push(el('span',`飞行约 ${Math.floor(n/60)}小时${n%60?`${n%60}分`:''}`,'tag'));}else bits.push(el('span','耗时待核','tag unknown'));if(f.flight_number)bits.push(el('span',f.flight_number,'tag'));bits.push(el('span','缓存参考价 · 非实时库存','tag cached'));return bits;}
 function change(i){mode=i;$('budget').value=caps[i];render()}
 function route(a){return name(a.origin)+' → '+name(a.destination)}
 function link(f,label){let a=el('a',label+' ↗');a.href=googleFlightLink(cities,f.origin,f.destination,f.date);a.target='_blank';a.rel='noreferrer';return a}
@@ -60,7 +61,7 @@ function draw(){
   let card=el('article',''),left=el('div',''),right=el('div','')
   left.append(el('b',a.date+(a.back?' 至 '+a.back.date+' · '+a.nights+' 晚':'')))
   for(let f of a.back?[a,a.back]:[a]){
-   left.append(el('div',route(f)+' · '+(f.stops?f.stops+' 次中转':'直飞')+(a.back?' · ¥'+f.price:'')),el('small',f.origin+' → '+f.destination+' · '+new Date(f.found_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})+' 发现'))
+   left.append(el('div',route(f)+(a.back?' · ¥'+f.price:'')));const tags=el('div','');for(const t of meta(f))tags.append(t);left.append(tags,el('small',f.origin+' → '+f.destination+' · '+new Date(f.found_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})+' 发现'))
   }
   right.append(el('strong','¥'+a.total),link(a,a.back?'查去程':'核价'));if(a.back)right.append(link(a.back,'查返程'))
   card.append(left,right);root.append(card)
@@ -77,7 +78,7 @@ async function load(){
  const [cfg,s]=await Promise.all([fetch('./data/config.json',{cache:'no-store'}).then(r=>r.json()),fareData.load(true)])
  cities=cfg.cities;snap=s
  $('places').replaceChildren(...Object.keys(cities).filter(c=>!home(c)).map(c=>new Option(group(c),name(c))))
- status=s.updated_at?(s.status==='partial'?'部分采集失败 · ':'')+'北京时间 '+new Date(s.updated_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})+' 更新':'尚无有效快照'
+ status=s.updated_at?(s.status==='partial'?'部分采集失败 · ':'采集状态正常 · ')+'北京时间 '+new Date(s.updated_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})+' 更新':'尚无有效快照'
  }catch{status='快照读取失败，请刷新重试。'}
  finally{$('refresh').disabled=false;render()}
 }
