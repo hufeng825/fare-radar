@@ -47,6 +47,8 @@ jobs:
           TRAVELPAYOUTS_TOKEN: ${{ secrets.TRAVELPAYOUTS_TOKEN }}
           SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
           DUFFEL_ACCESS_TOKEN: ${{ secrets.DUFFEL_ACCESS_TOKEN }}
+          FLIGHTAPI_KEY: ${{ secrets.FLIGHTAPI_KEY }}
+          FLIGHTAPI_MAX_QUERIES: ${{ vars.FLIGHTAPI_MAX_QUERIES || '10' }}
           DUFFEL_MAX_QUERIES: ${{ vars.DUFFEL_MAX_QUERIES || '20' }}
           SERPAPI_MAX_QUERIES: ${{ vars.SERPAPI_MAX_QUERIES || '40' }}
         run: |
