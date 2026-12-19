@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import time
 import urllib.request
+import urllib.error
 import urllib.parse
 try:
     from destinations import catalog, expand_config
@@ -43,6 +44,7 @@ def normalize(row, origin, destination, start, end, now=None, collected_at=None)
             source='Aviasales / Travelpayouts 月度缓存 API',
             source_endpoint='https://api.travelpayouts.com/v2/prices/month-matrix',
             source_query=dict(origin=origin, destination=destination, month=date.replace(day=1).isoformat(), currency='cny', one_way=True),
+            source_id='travelpayouts_month_matrix',
             source_record_id=str(row.get('id')) if row.get('id') is not None else None,
             flight_number=str(flight_number) if flight_number else None,
             airline=str(airline) if airline else None,
@@ -76,13 +78,87 @@ def latest_prices(fares):
     # prices tie, prefer the latest discovery for the freshness indicator.
     result = {}
     for fare in fares:
-        key = (fare['origin'], fare['destination'], fare['date'], fare['stops'])
+        key = (fare['origin'], fare['destination'], fare['date'], fare['stops'], fare.get('source_id'))
         previous = result.get(key)
         if not previous or (fare['price'], -dt.datetime.fromisoformat(fare['found_at']).timestamp()) < (
             previous['price'], -dt.datetime.fromisoformat(previous['found_at']).timestamp()
         ):
             result[key] = fare
     return list(result.values())
+
+
+def serpapi_search(origin, destination, date, api_key):
+    """Search one candidate date on Google Flights via SerpApi."""
+    params = dict(engine='google_flights', departure_id=origin, arrival_id=destination,
+                  outbound_date=date, type=2, adults=1, travel_class=1,
+                  currency='CNY', hl='zh-CN', gl='cn', sort_by=2, api_key=api_key)
+    url = 'https://serpapi.com/search.json?' + urllib.parse.urlencode(params)
+    request = urllib.request.Request(url, headers={'User-Agent':'FareRadar/1.0'})
+    with urllib.request.urlopen(request, timeout=35) as response:
+        payload = json.load(response)
+    if payload.get('search_metadata', {}).get('status') != 'Success':
+        raise ValueError(payload.get('error') or 'SerpApi search not successful')
+    rows = []
+    for group in ('best_flights', 'other_flights'):
+        rows.extend(payload.get(group) or [])
+    output = []
+    for row in rows:
+        try:
+            price = float(row['price'])
+            segments = row.get('flights') or []
+            if not 0 < price < 1000000 or not segments:
+                continue
+            first, last = segments[0], segments[-1]
+            flight_numbers = [str(x.get('flight_number')) for x in segments if x.get('flight_number')]
+            airlines = list(dict.fromkeys(str(x.get('airline')) for x in segments if x.get('airline')))
+            layovers = row.get('layovers') or []
+            output.append(dict(
+                origin=origin, destination=destination, date=date, price=price,
+                currency='CNY', stops=len(segments)-1,
+                found_at=dt.datetime.now(UTC).isoformat(),
+                collected_at=dt.datetime.now(UTC).isoformat(),
+                source='Google Flights（SerpApi 聚合搜索）',
+                source_id='serpapi_google_flights',
+                source_endpoint='https://serpapi.com/search.json',
+                source_query={k:v for k,v in params.items() if k!='api_key'},
+                source_record_id=row.get('booking_token'),
+                flight_number=', '.join(flight_numbers) or None,
+                airline=', '.join(airlines) or None,
+                departure_time=first.get('departure_time'),
+                arrival_time=last.get('arrival_time'),
+                duration_minutes=row.get('total_duration'),
+                layovers=[dict(name=x.get('name'), id=x.get('id'), duration=x.get('duration')) for x in layovers],
+                taxes_status='aggregator_total_not_itemized', taxes_cny=None,
+                baggage_status='not_reliably_provided', baggage_allowance=None,
+                verification_status='aggregator_listed_unverified',
+                verification_note='Google Flights 聚合展示价；尚未进入航司/代理结算页核实最终可售价格、税费及行李',
+                source_url=payload.get('search_metadata',{}).get('google_flights_url')
+            ))
+        except (KeyError, ValueError, TypeError, OverflowError):
+            continue
+    return output
+
+
+def collect_serpapi(candidates, api_key, max_queries):
+    """Bounded live search for cheapest distinct route/date candidates."""
+    selected, seen = [], set()
+    for fare in sorted(candidates, key=lambda x: x['price']):
+        key = (fare['origin'], fare['destination'], fare['date'])
+        if key in seen:
+            continue
+        seen.add(key)
+        selected.append(key)
+        if len(selected) >= max_queries:
+            break
+    rows, errors = [], []
+    for origin, destination, date in selected:
+        try:
+            rows.extend(serpapi_search(origin, destination, date, api_key))
+        except Exception as exc:
+            errors.append(dict(route=f'{origin}-{destination}', date=date, reason=type(exc).__name__))
+        time.sleep(0.25)
+    return rows, errors, len(selected)
+
 
 def main():
     token = os.getenv('TRAVELPAYOUTS_TOKEN')
@@ -144,13 +220,26 @@ def main():
     if len(errors)==query_count:
         raise SystemExit('全部请求失败，保留上次数据；请检查 Token 权限和供应商状态。')
     finished = dt.datetime.now(UTC)
+    serpapi_key = os.getenv('SERPAPI_KEY')
+    serpapi_errors = []
+    serpapi_queries = 0
+    if serpapi_key:
+        base_candidates = latest_prices(f for f in fares if finished - dt.datetime.fromisoformat(f['found_at']) <= dt.timedelta(hours=48))
+        extra, serpapi_errors, serpapi_queries = collect_serpapi(
+            base_candidates, serpapi_key, max(1, min(200, int(os.getenv('SERPAPI_MAX_QUERIES', '40'))))
+        )
+        fares.extend(extra)
+        errors.extend(dict(route=e['route'], month=e['date'], reason='SerpApi '+e['reason']) for e in serpapi_errors)
     unique = latest_prices(f for f in fares if finished - dt.datetime.fromisoformat(f['found_at']) <= dt.timedelta(hours=48))
     coverage = {f'{a}-{b}': limit.isoformat() for (a, b), limit in ends.items()}
     successful = query_count - len(errors)
     result = dict(status='partial' if errors else 'ok', updated_at=finished.isoformat(), collected_at=collected_at.isoformat(),
                   coverage_start=start.isoformat(), coverage_end=max(ends.values()).isoformat(),
                   route_count=len(ends), query_count=query_count, successful_queries=successful,
-                  failed_queries=len(errors), coverage_by_route=coverage, fares=unique, errors=errors)
+                  failed_queries=len(errors), coverage_by_route=coverage,
+                  sources=dict(travelpayouts=dict(status='ok' if successful else 'failed', queries=query_count, successful=successful, failed=query_count-successful),
+                               serpapi=dict(status='not_configured' if not serpapi_key else ('partial' if serpapi_errors else 'ok'), queries=serpapi_queries, failed=len(serpapi_errors))),
+                  fares=unique, errors=errors)
     target=ROOT/'public/data/fares.json'
     temp=target.with_suffix('.tmp')
     temp.write_text(json.dumps(result,ensure_ascii=False,indent=2))
