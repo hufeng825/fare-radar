@@ -5,10 +5,10 @@ let mode=0,limit=20,cities={},snap,rows=[],status='正在读取快照…'
 const home=c=>['HGH','SHA'].includes(c),name=c=>cities[c]?.name||c
 const group=c=>[name(c),c,...(cities[c]?.airports||[]),...({OSA:['神户','关西','伊丹'],TYO:['成田','羽田'],SEL:['仁川','金浦'],SPK:['新千岁']}[c]||[])].join(' ').toUpperCase()
 const el=(k,v,cls)=>{let e=document.createElement(k);e.textContent=v;if(cls)e.className=cls;return e}
-function meta(f){const bits=[];bits.push(el('span',f.stops===0?'直飞':Number.isInteger(f.stops)?`${f.stops} 次中转`:'中转信息待核','tag '+(f.stops===0?'direct':Number.isInteger(f.stops)?'transfer':'unknown')));const mins=f.duration_minutes??f.duration??f.fly_duration;if(Number.isFinite(Number(mins))&&Number(mins)>0){const n=Number(mins);bits.push(el('span',`飞行约 ${Math.floor(n/60)}小时${n%60?`${n%60}分`:''}`,'tag'));}else bits.push(el('span','耗时待核','tag unknown'));if(f.flight_number)bits.push(el('span',f.flight_number,'tag'));bits.push(el('span',f.verification_status==='verified'?'已核实可售': '缓存参考价 · 未核价','tag cached'));return bits;}
+function meta(f){const bits=[];bits.push(el('span',f.stops===0?'直飞':Number.isInteger(f.stops)?`${f.stops} 次中转`:'中转信息待核','tag '+(f.stops===0?'direct':Number.isInteger(f.stops)?'transfer':'unknown')));const mins=f.duration_minutes??f.duration??f.fly_duration;if(Number.isFinite(Number(mins))&&Number(mins)>0){const n=Number(mins);bits.push(el('span',`飞行约 ${Math.floor(n/60)}小时${n%60?`${n%60}分`:''}`,'tag'));}else bits.push(el('span','耗时待核','tag unknown'));if(f.flight_number)bits.push(el('span',f.flight_number,'tag'));if(f.airline)bits.push(el('span',f.airline,'tag'));if(f.departure_time&&f.arrival_time)bits.push(el('span',f.departure_time+' → '+f.arrival_time,'tag'));if(f.layovers?.length)bits.push(el('span','经 '+f.layovers.map(x=>x.name||x.id||'未知机场').join(' / '),'tag transfer'));bits.push(el('span',f.verification_status==='verified'?'已核实可售': '缓存参考价 · 未核价','tag cached'));return bits;}
 function change(i){mode=i;$('budget').value=caps[i];render()}
 function route(a){return name(a.origin)+' → '+name(a.destination)}
-function link(f,label){let a=el('a',label+' ↗');a.href=googleFlightLink(cities,f.origin,f.destination,f.date);a.target='_blank';a.rel='noreferrer';return a}
+function link(f,label){let a=el('a',label+' ↗');a.href=f.source_url||googleFlightLink(cities,f.origin,f.destination,f.date);a.target='_blank';a.rel='noreferrer';return a}
 function render(){
  limit=20;rows=[];$('results').replaceChildren();$('more').hidden=true;$('notice').textContent='';$('status').textContent=status
  $('stay').hidden=mode!==2;$('leaders').replaceChildren()
@@ -51,7 +51,7 @@ function render(){
   seen.add(k);rows.push(a)
  }
  if($('sort').selectedIndex)rows.sort((a,b)=>a.date.localeCompare(b.date)||a.total-b.total)
- $('status').textContent=start+' 至 '+end+' · '+rows.length+' 条 · '+status+' · '+(snap?.successful_queries??'—')+'/'+(snap?.query_count??'—')+' 个航线/月查询成功 · '+(snap?.failed_queries??snap?.errors?.length??0)+' 个失败'
+ $('status').textContent=start+' 至 '+end+' · '+rows.length+' 条 · '+status+' · '+(snap?.successful_queries??'—')+'/'+(snap?.query_count??'—')+' 个航线/月查询成功 · '+(snap?.failed_queries??snap?.errors?.length??0)+' 个失败'+(snap?.sources?' · 数据源：'+Object.entries(snap.sources).map(([k,v])=>k+' '+v.status+'('+v.queries+')').join(' / '):'')
  if(!rows.length)$('notice').textContent=list.length?'最低参考 ¥'+list[0].total+'，超预算 ¥'+(list[0].total-cap).toFixed(2)+'。点击「不限」查看。':'该范围暂无匹配样本，不代表无票。'
  draw()
 }
