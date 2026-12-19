@@ -26,6 +26,12 @@ class NormalizeTests(unittest.TestCase):
   fares=[module.normalize(row,'HGH','OSA',start,dt.date(2027,1,30),now) for row in rows]
   self.assertEqual(module.latest_prices(f for f in fares if f),[fares[-1]])
 
+ def test_latest_prices_keeps_independent_provider_quotes(self):
+  base=dict(origin='HGH',destination='KIX',date='2027-01-10',stops=0,found_at='2026-12-19T00:00:00+00:00')
+  rows=[dict(base,price=300,source_id='travelpayouts_month_matrix'),dict(base,price=320,source_id='serpapi_google_flights')]
+  result=module.latest_prices(rows)
+  self.assertEqual({x['source_id'] for x in result},{'travelpayouts_month_matrix','serpapi_google_flights'})
+
  def test_roundtrip_extends_return_direction_by_stay_and_keeps_other_routes_at_baseline(self):
   base=dt.date(2027,6,10)
   policy=dict(enabled=True, depart_end='2027-12-31', max_stay=14, mode='round', homes=['HGH'], destinations=['OSA'])
