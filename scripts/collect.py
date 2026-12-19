@@ -246,6 +246,87 @@ def collect_duffel(candidates, access_token, max_queries):
     return rows, errors, len(selected)
 
 
+
+def flightapi_search(origin, destination, date, api_key):
+    """Search a concrete one-way route/date using FlightAPI's multi-vendor fare API."""
+    url = 'https://api.flightapi.io/onewaytrip/' + '/'.join([
+        urllib.parse.quote(api_key, safe=''), origin, destination, date,
+        '1', '0', '0', 'Economy', 'CNY'
+    ])
+    request = urllib.request.Request(url, headers={'User-Agent':'FareRadar/1.0'})
+    with urllib.request.urlopen(request, timeout=45) as response:
+        payload = json.load(response)
+    legs = {str(x.get('id')): x for x in payload.get('legs', [])}
+    segments = {str(x.get('id')): x for x in payload.get('segments', [])}
+    carriers = {str(x.get('id')): x for x in payload.get('carriers', [])}
+    places = {str(x.get('id')): x for x in payload.get('places', [])}
+    output = []
+    for itinerary in payload.get('itineraries', []):
+        try:
+            leg_ids = itinerary.get('leg_ids') or []
+            if not leg_ids:
+                continue
+            leg = legs.get(str(leg_ids[0]), {})
+            segment_rows = [segments[x] for x in leg.get('segment_ids', []) if x in segments]
+            for option in itinerary.get('pricing_options', []):
+                price_obj = option.get('price') or {}
+                amount = float(price_obj.get('amount'))
+                # FlightAPI returns the currency requested; reject malformed/non-CNY results.
+                if not 0 < amount < 1000000:
+                    continue
+                ids = leg.get('marketing_carrier_ids') or leg.get('operating_carrier_ids') or []
+                airline_names = [carriers.get(str(x), {}).get('name') for x in ids]
+                flight_numbers = [x.get('marketing_flight_number') for x in segment_rows]
+                departure = leg.get('departure')
+                arrival = leg.get('arrival')
+                items = option.get('items') or []
+                deeplink = itinerary.get('deepLink') or (items[0].get('url') if items else None)
+                output.append(dict(
+                    origin=origin, destination=destination, date=date, price=amount, currency='CNY',
+                    stops=int(leg.get('stop_count', max(0, len(segment_rows)-1))),
+                    found_at=dt.datetime.now(UTC).isoformat(), collected_at=dt.datetime.now(UTC).isoformat(),
+                    source='FlightAPI 多供应商票价 API', source_id='flightapi_multi_vendor',
+                    source_endpoint='https://api.flightapi.io/onewaytrip',
+                    source_query=dict(origin=origin,destination=destination,departure_date=date,
+                                      adults=1,children=0,infants=0,cabin='Economy',currency='CNY'),
+                    source_record_id=str(itinerary.get('id') or option.get('id') or ''),
+                    flight_number=', '.join(str(x) for x in flight_numbers if x) or None,
+                    airline=', '.join(dict.fromkeys(str(x) for x in airline_names if x)) or None,
+                    departure_time=departure, arrival_time=arrival,
+                    duration_minutes=leg.get('duration'),
+                    layovers=[places.get(str(x), {}).get('name', str(x)) for x in (leg.get('stop_ids') or [])],
+                    taxes_status='provider_price_not_itemized', taxes_cny=None,
+                    baggage_status='check_ticket_attributes', baggage_allowance=None,
+                    verification_status='aggregator_listed_unverified',
+                    verification_note='FlightAPI 聚合票价；最终含税价格、行李及实时库存仍须打开供应商购票链接核实',
+                    source_url=deeplink if isinstance(deeplink, str) and deeplink.startswith('http') else None,
+                    quote_age=price_obj.get('quote_age'), price_update_status=price_obj.get('update_status')
+                ))
+        except (KeyError, ValueError, TypeError, OverflowError):
+            continue
+    return output
+
+
+def collect_flightapi(candidates, api_key, max_queries):
+    selected, seen = [], set()
+    for fare in sorted(candidates, key=lambda x: x['price']):
+        key = (fare['origin'], fare['destination'], fare['date'])
+        if key in seen:
+            continue
+        seen.add(key)
+        selected.append(key)
+        if len(selected) >= max_queries:
+            break
+    rows, errors = [], []
+    for origin, destination, date in selected:
+        try:
+            rows.extend(flightapi_search(origin, destination, date, api_key))
+        except Exception as exc:
+            errors.append(dict(route=f'{origin}-{destination}', date=date, reason=type(exc).__name__))
+        time.sleep(0.35)
+    return rows, errors, len(selected)
+
+
 def main():
     token = os.getenv('TRAVELPAYOUTS_TOKEN')
     if not token:
@@ -326,6 +407,16 @@ def main():
         )
         fares.extend(extra)
         errors.extend(dict(route=e['route'], month=e['date'], reason='Duffel '+e['reason']) for e in duffel_errors)
+    flightapi_key = os.getenv('FLIGHTAPI_KEY')
+    flightapi_errors = []
+    flightapi_queries = 0
+    if flightapi_key:
+        base_candidates = latest_prices(f for f in fares if finished - dt.datetime.fromisoformat(f['found_at']) <= dt.timedelta(hours=48))
+        extra, flightapi_errors, flightapi_queries = collect_flightapi(
+            base_candidates, flightapi_key, max(1, min(10, int(os.getenv('FLIGHTAPI_MAX_QUERIES', '10'))))
+        )
+        fares.extend(extra)
+        errors.extend(dict(route=e['route'], month=e['date'], reason='FlightAPI '+e['reason']) for e in flightapi_errors)
     unique = latest_prices(f for f in fares if finished - dt.datetime.fromisoformat(f['found_at']) <= dt.timedelta(hours=48))
     coverage = {f'{a}-{b}': limit.isoformat() for (a, b), limit in ends.items()}
     successful = query_count - len(errors)
@@ -335,7 +426,8 @@ def main():
                   failed_queries=len(errors), coverage_by_route=coverage,
                   sources=dict(travelpayouts=dict(status='ok' if successful else 'failed', queries=query_count, successful=successful, failed=query_count-successful),
                                serpapi=dict(status='not_configured' if not serpapi_key else ('partial' if serpapi_errors else 'ok'), queries=serpapi_queries, failed=len(serpapi_errors)),
-                               duffel=dict(status='not_configured' if not duffel_token else ('partial' if duffel_errors else 'ok'), queries=duffel_queries, failed=len(duffel_errors))),
+                               duffel=dict(status='not_configured' if not duffel_token else ('partial' if duffel_errors else 'ok'), queries=duffel_queries, failed=len(duffel_errors)),
+                               flightapi=dict(status='not_configured' if not flightapi_key else ('partial' if flightapi_errors else 'ok'), queries=flightapi_queries, failed=len(flightapi_errors))),
                   fares=unique, errors=errors)
     target=ROOT/'public/data/fares.json'
     temp=target.with_suffix('.tmp')
