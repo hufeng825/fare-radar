@@ -45,6 +45,8 @@ jobs:
         if: ${{ !inputs.test_notifications }}
         env:
           TRAVELPAYOUTS_TOKEN: ${{ secrets.TRAVELPAYOUTS_TOKEN }}
+          SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
+          SERPAPI_MAX_QUERIES: ${{ vars.SERPAPI_MAX_QUERIES || '40' }}
         run: |
           if [ -n "$TRAVELPAYOUTS_TOKEN" ]; then
             python3 scripts/collect.py
