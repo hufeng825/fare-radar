@@ -46,6 +46,8 @@ jobs:
         env:
           TRAVELPAYOUTS_TOKEN: ${{ secrets.TRAVELPAYOUTS_TOKEN }}
           SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
+          DUFFEL_ACCESS_TOKEN: ${{ secrets.DUFFEL_ACCESS_TOKEN }}
+          DUFFEL_MAX_QUERIES: ${{ vars.DUFFEL_MAX_QUERIES || '20' }}
           SERPAPI_MAX_QUERIES: ${{ vars.SERPAPI_MAX_QUERIES || '40' }}
         run: |
           if [ -n "$TRAVELPAYOUTS_TOKEN" ]; then
