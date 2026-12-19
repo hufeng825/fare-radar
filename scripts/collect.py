@@ -20,6 +20,8 @@ TZ = dt.timezone(dt.timedelta(hours=8))
 
 def normalize(row, origin, destination, start, end, now=None, collected_at=None):
     try:
+        if not isinstance(row,dict) or str(row.get('currency','cny')).lower()!='cny':
+            return None
         date = dt.date.fromisoformat(str(row['depart_date'])[:10])
         price = float(row['value'])
         found = dt.datetime.fromisoformat(row['found_at'].replace('Z', '+00:00'))
@@ -53,7 +55,7 @@ def normalize(row, origin, destination, start, end, now=None, collected_at=None)
             verification_status='cached_unverified',
             verification_note='缓存参考价；未验证具体可售航班、税费及行李，需在出票平台重新核价'
         )
-    except (KeyError, ValueError, TypeError, OverflowError):
+    except (KeyError, ValueError, TypeError, OverflowError, AttributeError):
         return None
 
 def route_ends(routes, policy, start, base_end, watches=()):
@@ -78,7 +80,7 @@ def latest_prices(fares):
     # prices tie, prefer the latest discovery for the freshness indicator.
     result = {}
     for fare in fares:
-        key = (fare['origin'], fare['destination'], fare['date'], fare['stops'], fare.get('source_id'))
+        key = (fare['origin'], fare['destination'], fare['date'], fare['stops'], 'aviasales' if str(fare.get('source_id')).startswith('travelpayouts_') else fare.get('source_id'))
         previous = result.get(key)
         if not previous or (fare['price'], -dt.datetime.fromisoformat(fare['found_at']).timestamp()) < (
             previous['price'], -dt.datetime.fromisoformat(previous['found_at']).timestamp()
@@ -99,6 +101,9 @@ def serpapi_search(origin, destination, date, api_key):
     if payload.get('search_metadata', {}).get('status') != 'Success':
         raise ValueError(payload.get('error') or 'SerpApi search not successful')
     rows = []
+    def airports(code):
+        return {'SHA':('SHA','PVG'),'TYO':('HND','NRT'),'OSA':('KIX','ITM','UKB'),
+                'SEL':('ICN','GMP'),'SPK':('CTS','OKD')}.get(code,(code,))
     for group in ('best_flights', 'other_flights'):
         rows.extend(payload.get(group) or [])
     output = []
@@ -109,6 +114,9 @@ def serpapi_search(origin, destination, date, api_key):
             if not 0 < price < 1000000 or not segments:
                 continue
             first, last = segments[0], segments[-1]
+            depart, arrive = first['departure_airport'], last['arrival_airport']
+            if (depart['time'][:10] != date or depart['id'] not in airports(origin) or arrive['id'] not in airports(destination)):
+                continue
             flight_numbers = [str(x.get('flight_number')) for x in segments if x.get('flight_number')]
             airlines = list(dict.fromkeys(str(x.get('airline')) for x in segments if x.get('airline')))
             layovers = row.get('layovers') or []
@@ -121,11 +129,12 @@ def serpapi_search(origin, destination, date, api_key):
                 source_id='serpapi_google_flights',
                 source_endpoint='https://serpapi.com/search.json',
                 source_query={k:v for k,v in params.items() if k!='api_key'},
-                source_record_id=row.get('booking_token'),
+                source_record_id=None,
                 flight_number=', '.join(flight_numbers) or None,
                 airline=', '.join(airlines) or None,
-                departure_time=first.get('departure_time'),
-                arrival_time=last.get('arrival_time'),
+                source_origin=depart['id'], source_destination=arrive['id'],
+                departure_time=depart['time'],
+                arrival_time=arrive['time'],
                 duration_minutes=row.get('total_duration'),
                 layovers=[dict(name=x.get('name'), id=x.get('id'), duration=x.get('duration')) for x in layovers],
                 taxes_status='aggregator_total_not_itemized', taxes_cny=None,
@@ -134,7 +143,7 @@ def serpapi_search(origin, destination, date, api_key):
                 verification_note='Google Flights 聚合展示价；尚未进入航司/代理结算页核实最终可售价格、税费及行李',
                 source_url=payload.get('search_metadata',{}).get('google_flights_url')
             ))
-        except (KeyError, ValueError, TypeError, OverflowError):
+        except (KeyError, ValueError, TypeError, OverflowError, AttributeError):
             continue
     return output
 
@@ -221,7 +230,7 @@ def duffel_search(origin, destination, date, access_token):
                 verification_status='live_offer_not_checkout_verified',
                 verification_note='Duffel 实时航司 Offer；总价为供应商报价，尚未重新获取单个 Offer 核实最终结算金额'
             ))
-        except (KeyError, ValueError, TypeError, OverflowError):
+        except (KeyError, ValueError, TypeError, OverflowError, AttributeError):
             continue
     return output
 
@@ -264,15 +273,20 @@ def flightapi_search(origin, destination, date, api_key):
     for itinerary in payload.get('itineraries', []):
         try:
             leg_ids = itinerary.get('leg_ids') or []
-            if not leg_ids:
+            if len(leg_ids)!=1:
                 continue
             leg = legs.get(str(leg_ids[0]), {})
-            segment_rows = [segments[x] for x in leg.get('segment_ids', []) if x in segments]
+            segment_rows = [segments[str(x)] for x in leg.get('segment_ids', [])]
+            if not segment_rows or str(leg.get('departure'))[:10]!=date:
+                continue
+            if (places.get(str(leg.get('origin_place_id')),{}).get('iata') != origin or
+                    places.get(str(leg.get('destination_place_id')),{}).get('iata') != destination):
+                continue
             for option in itinerary.get('pricing_options', []):
                 price_obj = option.get('price') or {}
                 amount = float(price_obj.get('amount'))
                 # FlightAPI returns the currency requested; reject malformed/non-CNY results.
-                if not 0 < amount < 1000000:
+                if price_obj.get('currency',payload.get('currency','CNY')) != 'CNY' or not 0 < amount < 1000000:
                     continue
                 ids = leg.get('marketing_carrier_ids') or leg.get('operating_carrier_ids') or []
                 airline_names = [carriers.get(str(x), {}).get('name') for x in ids]
@@ -302,7 +316,7 @@ def flightapi_search(origin, destination, date, api_key):
                     source_url=deeplink if isinstance(deeplink, str) and deeplink.startswith('http') else None,
                     quote_age=price_obj.get('quote_age'), price_update_status=price_obj.get('update_status')
                 ))
-        except (KeyError, ValueError, TypeError, OverflowError):
+        except (KeyError, ValueError, TypeError, OverflowError, AttributeError):
             continue
     return output
 
@@ -325,6 +339,83 @@ def collect_flightapi(candidates, api_key, max_queries):
             errors.append(dict(route=f'{origin}-{destination}', date=date, reason=type(exc).__name__))
         time.sleep(0.35)
     return rows, errors, len(selected)
+
+
+def supplement(kind, token, ends, start, cutoff, cities):
+    """Independent, rate-limited cache readers. No guessed discovery times."""
+    latest = kind == 'latest'
+    endpoint = 'https://api.travelpayouts.com/' + (
+        'aviasales/v3/get_latest_prices' if latest else 'v2/prices/nearest-places-matrix')
+    label = '按日期低价' if latest else '附近机场'
+    hubs = {'HKG','TYO','OSA','UKB','SPK','CTS','SEL','ICN','PUS','CJU','NGO','FUK','OKA','KIX'}
+    routes = sorted(ends, key=lambda r: (not hubs.intersection(r), r))
+    jobs = []
+    if latest:
+        for year in range(start.year, max(ends.values()).year+1):
+            for a,b in routes:
+                if year <= ends[a,b].year:
+                    jobs.append(dict(origin=a,destination=b,period_type='year',
+                                     beginning_of_period=str(year),group_by='dates',
+                                     sorting='price',page=1,one_way='true',trip_class=0))
+    else:
+        month = start.replace(day=1)
+        while month <= start+dt.timedelta(days=89):
+            for a,b in routes:
+                if hubs.intersection((a,b)):
+                    jobs.append(dict(origin=a,destination=b,depart_date=month.isoformat()[:7],
+                                     distance=150,limit=20))
+            month = (month+dt.timedelta(days=32)).replace(day=1)
+    aliases = {ap:city for city,item in cities.items() for ap in item.get('airports',[]) if ap not in cities}
+    results, errors = [], []
+    sent = streak = 0
+    for q in jobs:
+        if time.monotonic() >= cutoff or streak >= 4:
+            break
+        q.update(currency='cny',show_to_affiliates='false')
+        sent += 1
+        try:
+            req = urllib.request.Request(endpoint+'?'+urllib.parse.urlencode(q),headers={'X-Access-Token':token})
+            with urllib.request.urlopen(req, timeout=9) as response:
+                body = json.load(response)
+            rows = body['data'] if latest else body['prices']
+            if (not isinstance(rows,list) or body.get('success') is False or
+                    str(body.get('currency','cny')).lower() != 'cny' or
+                    (latest and body.get('success') is not True)):
+                raise ValueError('invalid response')
+            now = dt.datetime.now(UTC)
+            for row in rows:
+                if not isinstance(row,dict) or str(row.get('currency','cny')).lower()!='cny':
+                    continue
+                x,y = row.get('origin'),row.get('destination')
+                if not isinstance(x,str) or not isinstance(y,str):
+                    continue
+                a,b = aliases.get(x,x),aliases.get(y,y)
+                if (a,b) not in ends or (latest and (a,b)!=(q['origin'],q['destination'])):
+                    continue
+                if not str(row.get('depart_date')).startswith(q.get('depart_date') or q.get('beginning_of_period')):
+                    continue
+                fare = normalize(row,x,y,start,ends[a,b],now,now)
+                if fare:
+                    fare.update(origin=a,destination=b,source_origin=x,source_destination=y,
+                                source='Aviasales / '+label,source_id='travelpayouts_'+kind,
+                                source_endpoint=endpoint,source_query=q)
+                    results.append(fare)
+            streak = 0
+        except Exception as exc:
+            streak += 1
+            code = getattr(exc,'code',None)
+            errors.append(dict(route=q['origin']+'-'+q['destination'],
+                               month=q.get('depart_date') or q.get('beginning_of_period'),
+                               reason=label+' '+str(code or type(exc).__name__)))
+            if code in (401,403,429):
+                break
+        time.sleep(0.42 if latest else 1.1)
+    ok = sent-len(errors)
+    stats = dict(status='failed' if not ok else 'partial' if errors or sent<len(jobs) else 'ok',
+                 planned=len(jobs),queries=sent,successful=ok,failed=len(errors),
+                 skipped=len(jobs)-sent,accepted=len(results))
+    print(label,stats,flush=True)
+    return results,errors,stats
 
 
 def main():
@@ -357,7 +448,7 @@ def main():
     def query_month(job):
         month, origin, destination, route_end = job
         if time.monotonic() >= deadline_at:
-            return None
+            return None, None
         query = urllib.parse.urlencode(dict(origin=origin,destination=destination,month=month,currency='cny',one_way='true',show_to_affiliates='false',limit=31))
         request = urllib.request.Request('https://api.travelpayouts.com/v2/prices/month-matrix?'+query,headers={'X-Access-Token':token})
         payload = None
@@ -368,23 +459,33 @@ def main():
             try:
                 with urllib.request.urlopen(request,timeout=10) as response:
                     payload = json.load(response)
-                if payload.get('success') is not True or not isinstance(payload.get('data'),list):
+                if payload.get('success') is not True or not isinstance(payload.get('data'),list) or str(payload.get('currency','cny')).lower()!='cny':
                     raise ValueError('invalid response')
                 break
             except Exception:
                 payload = None
                 time.sleep(2**attempt)
-        return payload
-    with ThreadPoolExecutor(max_workers=5) as pool:
-        for (month, origin, destination, route_end), payload in zip(jobs, pool.map(query_month, jobs)):
+        return payload, dt.datetime.now(UTC)
+    with ThreadPoolExecutor(max_workers=7) as pool:
+        readers = {kind:pool.submit(supplement,kind,token,ends,start,deadline_at,config['cities'])
+                   for kind in ('latest','nearby')}
+        for (month, origin, destination, route_end), (payload, received) in zip(jobs, pool.map(query_month, jobs)):
             if payload is None:
                 errors.append(dict(route=f'{origin}-{destination}',month=month,reason='请求失败；未使用旧报价补充'))
             else:
                 for row in payload['data']:
-                    fare = normalize(row,origin,destination,start,route_end,now=dt.datetime.now(UTC),collected_at=collected_at)
+                    fare = normalize(row,origin,destination,start,route_end,now=received,collected_at=received)
                     if fare: fares.append(fare)
 
-    if len(errors)==query_count:
+    matrix_failed = len(errors)
+    sources = dict(travelpayouts=dict(status='failed' if matrix_failed==query_count else 'partial' if matrix_failed else 'ok',
+                   queries=query_count, successful=query_count-matrix_failed,failed=matrix_failed,accepted=len(fares)))
+    for kind,reader in readers.items():
+        extra, failures, stats = reader.result()
+        sources['aviasales_'+kind] = stats
+        fares.extend(extra)
+        errors.extend(failures)
+    if matrix_failed==query_count and not fares:
         raise SystemExit('全部请求失败，保留上次数据；请检查 Token 权限和供应商状态。')
     finished = dt.datetime.now(UTC)
     serpapi_key = os.getenv('SERPAPI_KEY')
@@ -393,14 +494,14 @@ def main():
     if serpapi_key:
         base_candidates = latest_prices(f for f in fares if finished - dt.datetime.fromisoformat(f['found_at']) <= dt.timedelta(hours=48))
         extra, serpapi_errors, serpapi_queries = collect_serpapi(
-            base_candidates, serpapi_key, max(1, min(200, int(os.getenv('SERPAPI_MAX_QUERIES', '40'))))
+            base_candidates, serpapi_key, 1
         )
         fares.extend(extra)
         errors.extend(dict(route=e['route'], month=e['date'], reason='SerpApi '+e['reason']) for e in serpapi_errors)
     duffel_token = os.getenv('DUFFEL_ACCESS_TOKEN')
     duffel_errors = []
     duffel_queries = 0
-    if duffel_token:
+    if duffel_token and duffel_token.startswith('duffel_live_'):
         base_candidates = latest_prices(f for f in fares if finished - dt.datetime.fromisoformat(f['found_at']) <= dt.timedelta(hours=48))
         extra, duffel_errors, duffel_queries = collect_duffel(
             base_candidates, duffel_token, max(1, min(100, int(os.getenv('DUFFEL_MAX_QUERIES', '20'))))
@@ -413,26 +514,27 @@ def main():
     if flightapi_key:
         base_candidates = latest_prices(f for f in fares if finished - dt.datetime.fromisoformat(f['found_at']) <= dt.timedelta(hours=48))
         extra, flightapi_errors, flightapi_queries = collect_flightapi(
-            base_candidates, flightapi_key, max(1, min(10, int(os.getenv('FLIGHTAPI_MAX_QUERIES', '10'))))
+            base_candidates, flightapi_key, 1
         )
         fares.extend(extra)
         errors.extend(dict(route=e['route'], month=e['date'], reason='FlightAPI '+e['reason']) for e in flightapi_errors)
+    finished = dt.datetime.now(UTC)
     unique = latest_prices(f for f in fares if finished - dt.datetime.fromisoformat(f['found_at']) <= dt.timedelta(hours=48))
     coverage = {f'{a}-{b}': limit.isoformat() for (a, b), limit in ends.items()}
-    successful = query_count - len(errors)
-    result = dict(status='partial' if errors else 'ok', updated_at=finished.isoformat(), collected_at=collected_at.isoformat(),
+    successful = query_count - matrix_failed
+    result = dict(status='partial' if errors or any(v.get('skipped') for v in sources.values()) else 'ok', updated_at=finished.isoformat(), collected_at=collected_at.isoformat(),
                   coverage_start=start.isoformat(), coverage_end=max(ends.values()).isoformat(),
                   route_count=len(ends), query_count=query_count, successful_queries=successful,
-                  failed_queries=len(errors), coverage_by_route=coverage,
-                  sources=dict(travelpayouts=dict(status='ok' if successful else 'failed', queries=query_count, successful=successful, failed=query_count-successful),
+                  failed_queries=matrix_failed, coverage_by_route=coverage,
+                  sources=dict(**sources,
                                serpapi=dict(status='not_configured' if not serpapi_key else ('partial' if serpapi_errors else 'ok'), queries=serpapi_queries, failed=len(serpapi_errors)),
-                               duffel=dict(status='not_configured' if not duffel_token else ('partial' if duffel_errors else 'ok'), queries=duffel_queries, failed=len(duffel_errors)),
+                               duffel=dict(status='not_configured' if not duffel_token or not duffel_token.startswith('duffel_live_') else ('partial' if duffel_errors else 'ok'), queries=duffel_queries, failed=len(duffel_errors)),
                                flightapi=dict(status='not_configured' if not flightapi_key else ('partial' if flightapi_errors else 'ok'), queries=flightapi_queries, failed=len(flightapi_errors))),
                   fares=unique, errors=errors)
     target=ROOT/'public/data/fares.json'
     temp=target.with_suffix('.tmp')
     temp.write_text(json.dumps(result,ensure_ascii=False,indent=2))
     temp.replace(target)
-    print(f'采集完成：{len(unique)} 条有效报价；{successful}/{query_count} 个航线/月请求成功；失败 {len(errors)} 个。')
+    print(f'采集完成：{len(unique)} 条有效报价；{successful}/{query_count} 个航线/月请求成功；月历失败 {matrix_failed} 个。')
 
 if __name__=='__main__': main()
