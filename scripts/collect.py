@@ -160,6 +160,92 @@ def collect_serpapi(candidates, api_key, max_queries):
     return rows, errors, len(selected)
 
 
+
+def duffel_search(origin, destination, date, access_token):
+    """Request live airline offers from Duffel; retain only CNY offers for the current board."""
+    body = dict(data=dict(
+        slices=[dict(origin=origin, destination=destination, departure_date=date)],
+        passengers=[dict(type='adult')], cabin_class='economy', max_connections=2
+    ))
+    request = urllib.request.Request(
+        'https://api.duffel.com/air/offer_requests?return_offers=true',
+        data=json.dumps(body).encode(),
+        headers={'Authorization':'Bearer '+access_token, 'Accept':'application/json',
+                 'Content-Type':'application/json', 'Duffel-Version':'v2',
+                 'Accept-Encoding':'gzip'},
+        method='POST'
+    )
+    with urllib.request.urlopen(request, timeout=50) as response:
+        raw = response.read()
+        if response.info().get('Content-Encoding') == 'gzip':
+            import gzip
+            raw = gzip.decompress(raw)
+        payload = json.loads(raw)
+    offers = (payload.get('data') or {}).get('offers') or []
+    output = []
+    for offer in offers:
+        try:
+            currency = offer.get('total_currency')
+            amount = float(offer.get('total_amount'))
+            slices = offer.get('slices') or []
+            segments = (slices[0].get('segments') or []) if slices else []
+            if currency != 'CNY' or not 0 < amount < 1000000 or not segments:
+                continue
+            first, last = segments[0], segments[-1]
+            carrier_names = list(dict.fromkeys(
+                (x.get('operating_carrier') or {}).get('name') for x in segments
+                if (x.get('operating_carrier') or {}).get('name')
+            ))
+            numbers = [x.get('operating_carrier_flight_number') or x.get('marketing_carrier_flight_number')
+                       for x in segments]
+            baggages = []
+            for passenger in offer.get('passengers') or []:
+                for bag in passenger.get('baggages') or []:
+                    baggages.append(dict(type=bag.get('type'), quantity=bag.get('quantity')))
+            output.append(dict(
+                origin=origin, destination=destination, date=date, price=amount, currency='CNY',
+                stops=len(segments)-1, found_at=dt.datetime.now(UTC).isoformat(),
+                collected_at=dt.datetime.now(UTC).isoformat(),
+                source='Duffel 航司实时 Offer API', source_id='duffel_live_offers',
+                source_endpoint='https://api.duffel.com/air/offer_requests',
+                source_query=dict(origin=origin, destination=destination, departure_date=date,
+                                  passengers=1, cabin_class='economy', max_connections=2),
+                source_record_id=offer.get('id'),
+                flight_number=', '.join(str(x) for x in numbers if x) or None,
+                airline=', '.join(carrier_names) or None,
+                departure_time=first.get('departing_at'), arrival_time=last.get('arriving_at'),
+                duration_minutes=None, layovers=[],
+                taxes_status='included_in_total_not_itemized', taxes_cny=None,
+                baggage_status='provider_offer_baggage_data' if baggages else 'not_provided',
+                baggage_allowance=baggages or None,
+                verification_status='live_offer_not_checkout_verified',
+                verification_note='Duffel 实时航司 Offer；总价为供应商报价，尚未重新获取单个 Offer 核实最终结算金额'
+            ))
+        except (KeyError, ValueError, TypeError, OverflowError):
+            continue
+    return output
+
+
+def collect_duffel(candidates, access_token, max_queries):
+    selected, seen = [], set()
+    for fare in sorted(candidates, key=lambda x: x['price']):
+        key = (fare['origin'], fare['destination'], fare['date'])
+        if key in seen:
+            continue
+        seen.add(key)
+        selected.append(key)
+        if len(selected) >= max_queries:
+            break
+    rows, errors = [], []
+    for origin, destination, date in selected:
+        try:
+            rows.extend(duffel_search(origin, destination, date, access_token))
+        except Exception as exc:
+            errors.append(dict(route=f'{origin}-{destination}', date=date, reason=type(exc).__name__))
+        time.sleep(0.3)
+    return rows, errors, len(selected)
+
+
 def main():
     token = os.getenv('TRAVELPAYOUTS_TOKEN')
     if not token:
@@ -230,6 +316,16 @@ def main():
         )
         fares.extend(extra)
         errors.extend(dict(route=e['route'], month=e['date'], reason='SerpApi '+e['reason']) for e in serpapi_errors)
+    duffel_token = os.getenv('DUFFEL_ACCESS_TOKEN')
+    duffel_errors = []
+    duffel_queries = 0
+    if duffel_token:
+        base_candidates = latest_prices(f for f in fares if finished - dt.datetime.fromisoformat(f['found_at']) <= dt.timedelta(hours=48))
+        extra, duffel_errors, duffel_queries = collect_duffel(
+            base_candidates, duffel_token, max(1, min(100, int(os.getenv('DUFFEL_MAX_QUERIES', '20'))))
+        )
+        fares.extend(extra)
+        errors.extend(dict(route=e['route'], month=e['date'], reason='Duffel '+e['reason']) for e in duffel_errors)
     unique = latest_prices(f for f in fares if finished - dt.datetime.fromisoformat(f['found_at']) <= dt.timedelta(hours=48))
     coverage = {f'{a}-{b}': limit.isoformat() for (a, b), limit in ends.items()}
     successful = query_count - len(errors)
@@ -238,7 +334,8 @@ def main():
                   route_count=len(ends), query_count=query_count, successful_queries=successful,
                   failed_queries=len(errors), coverage_by_route=coverage,
                   sources=dict(travelpayouts=dict(status='ok' if successful else 'failed', queries=query_count, successful=successful, failed=query_count-successful),
-                               serpapi=dict(status='not_configured' if not serpapi_key else ('partial' if serpapi_errors else 'ok'), queries=serpapi_queries, failed=len(serpapi_errors))),
+                               serpapi=dict(status='not_configured' if not serpapi_key else ('partial' if serpapi_errors else 'ok'), queries=serpapi_queries, failed=len(serpapi_errors)),
+                               duffel=dict(status='not_configured' if not duffel_token else ('partial' if duffel_errors else 'ok'), queries=duffel_queries, failed=len(duffel_errors))),
                   fares=unique, errors=errors)
     target=ROOT/'public/data/fares.json'
     temp=target.with_suffix('.tmp')
