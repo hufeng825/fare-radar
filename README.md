@@ -171,3 +171,8 @@ Issue 标题为「候鸟配置：更新监控规则」。JSON 仅作为数据解
 - Google Flights 聚合展示价仍标记为“聚合展示、未核实结算”；税费明细、行李额度和最终可售价格只有在供应商明确返回或进一步进入可复现的出票核价流程后才会标为已核实。
 - 不把 Google Flights 与 Travelpayouts 的相同航班合并成单一来源记录，网页保留来源维度以便交叉比较；同源同日期同方向按价格去重。
 - Amadeus Self-Service 已于 2026-07-17 停止，当前仅保留 Enterprise API 入口；Skyscanner 与 Kiwi/Tequila 等 API 也涉及商业准入或合作审核，因此暂不伪装成可直接启用的免费数据源。可在取得授权/凭证后再开发独立适配器。
+
+
+- 第三数据源：Duffel 航司 Offer API。配置仓库 Secret `DUFFEL_ACCESS_TOKEN` 后，按主数据源最低价候选做有限次数的具体日期实时航司报价搜索（默认 20 次，可通过 Actions Variable `DUFFEL_MAX_QUERIES` 调整，最高 100）。仅将供应商返回 CNY 的报价纳入人民币排行榜；其他币种不做未经核验的汇率换算。
+- Duffel 结果保留 offer ID、航班段、航司、起降时间和供应商返回的行李信息；标记为“实时 Offer、未完成最终结算核价”。API 报价不等于已出票或保证库存。
+- 凭证配置：GitHub 仓库 Settings → Secrets and variables → Actions。可选 Secret：`SERPAPI_KEY`、`DUFFEL_ACCESS_TOKEN`；可选 Variables：`SERPAPI_MAX_QUERIES`（默认 40）、`DUFFEL_MAX_QUERIES`（默认 20）。未配置凭证时相应来源显示 not_configured，不影响已有数据源。
