@@ -3,7 +3,7 @@
   "channels": {
     "wechat:be52eec9a5be8ed1a9ca2a81cc14f900e4bbde4ee75ff879636df543d8e24ecf": {
       "day": "2026-12-20",
-      "digests": 3,
+      "digests": 4,
       "sent": {
         "63aa5c13f35469141ce24cb112f16a47f4b1817bb2cf52449af9ded6e7046602": {
           "price": 662.0,
@@ -840,8 +840,41 @@
         "0873d8ca667776b02fd7312c34812fe3fbcd62dd27352cc053606c147d695910": {
           "price": 822.0,
           "date": "2027-01-17"
+        },
+        "2f41d472e187237a7c1ef4a30d9a66a603d70158c57ddb9ee536e81ced63defd": {
+          "price": 443.0,
+          "date": "2027-01-21"
+        },
+        "70f88b59f6333edb44bb96f9e112c9eff96c927324c3d4e29e9f2f6014c9c008": {
+          "price": 443.0,
+          "date": "2027-01-21"
+        },
+        "793797520cf8271489ae093ce2da12a1c964645ab15cc069c9fad533d4fa49f8": {
+          "price": 459.0,
+          "date": "2027-05-06"
+        },
+        "4ab8e9c538b5d9fed4f1b242c367ce5fd7e0e35c5a7d36b8bd183dfa84cbb6b3": {
+          "price": 459.0,
+          "date": "2027-05-06"
+        },
+        "e97532897abc937a50c64101c6d2d05cfae1e7d105c5b55ceacd740f160a09f8": {
+          "price": 470.0,
+          "date": "2027-01-06"
+        },
+        "24b5954bc4492178bd2c4605fad0b86b83850d5df33e1ae86379eef971ca6150": {
+          "price": 470.0,
+          "date": "2027-01-06"
+        },
+        "32d463a1d56b253571255de6c65a9378aa9bfb6eb825620dcbb03ccedafb6d23": {
+          "price": 488.0,
+          "date": "2026-12-20"
+        },
+        "984a3c993cfb007fbb42216b3a89e627935fe7c53ced4b860be07b59ddfcecf5": {
+          "price": 488.0,
+          "date": "2026-12-20"
         }
-      }
+      },
+      "last_jeju": "2026-12-20"
     }
   }
 }
