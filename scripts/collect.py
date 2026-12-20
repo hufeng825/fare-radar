@@ -93,13 +93,20 @@ def serpapi_search(origin, destination, date, api_key):
     """Search one candidate date on Google Flights via SerpApi."""
     params = dict(engine='google_flights', departure_id=origin, arrival_id=destination,
                   outbound_date=date, type=2, adults=1, travel_class=1,
-                  currency='CNY', hl='zh-CN', gl='cn', sort_by=2, api_key=api_key)
+                  currency='CNY', hl='zh-CN', gl='cn', sort_by=2, no_cache='true', api_key=api_key)
     url = 'https://serpapi.com/search.json?' + urllib.parse.urlencode(params)
     request = urllib.request.Request(url, headers={'User-Agent':'FareRadar/1.0'})
     with urllib.request.urlopen(request, timeout=35) as response:
         payload = json.load(response)
     if payload.get('search_metadata', {}).get('status') != 'Success':
         raise ValueError(payload.get('error') or 'SerpApi search not successful')
+    observed = payload.get('search_parameters', {})
+    if (any(str(observed.get(k,'')) != str(params[k]) for k in ('departure_id','arrival_id','outbound_date','currency'))
+            or observed.get('return_date')
+            or str(observed.get('type', 2)) != '2'
+            or str(observed.get('adults', 1)) != '1'
+            or str(observed.get('travel_class', 1)) != '1'):
+        raise ValueError('SerpApi query mismatch')
     rows = []
     def airports(code):
         return {'SHA':('SHA','PVG'),'TYO':('HND','NRT'),'OSA':('KIX','ITM','UKB'),
@@ -141,33 +148,79 @@ def serpapi_search(origin, destination, date, api_key):
                 baggage_status='not_reliably_provided', baggage_allowance=None,
                 verification_status='aggregator_listed_unverified',
                 verification_note='Google Flights 聚合展示价；尚未进入航司/代理结算页核实最终可售价格、税费及行李',
-                source_url=payload.get('search_metadata',{}).get('google_flights_url')
+                source_url=None
             ))
         except (KeyError, ValueError, TypeError, OverflowError, AttributeError):
             continue
     return output
 
 
-def collect_serpapi(candidates, api_key, max_queries):
-    """Bounded live search for cheapest distinct route/date candidates."""
-    selected, seen = [], set()
-    for fare in sorted(candidates, key=lambda x: x['price']):
-        key = (fare['origin'], fare['destination'], fare['date'])
-        if key in seen:
+def serpapi_remaining(api_key):
+    """Account endpoint is free; fail closed if remaining free quota is unknown."""
+    url = 'https://serpapi.com/account.json?' + urllib.parse.urlencode(dict(api_key=api_key))
+    with urllib.request.urlopen(url, timeout=15) as response:
+        account = json.load(response)
+    remaining = min(int(account['total_searches_left']), int(account['plan_searches_left']))
+    return max(0, remaining - 10)
+
+
+def serpapi_candidates(candidates, cities, now, limit):
+    """Cycle through regions; rank outbound and return independently."""
+    groups = {}
+    regions = ('日本', '韩国', '香港')
+    slot = int(now.timestamp() // (6 * 3600))
+    rotation = regions[slot % len(regions):] + regions[:slot % len(regions)]
+    start = now.astimezone(TZ).date()
+    for f in candidates:
+        if not str(f.get('source_id','')).startswith('travelpayouts_'):
             continue
-        seen.add(key)
-        selected.append(key)
-        if len(selected) >= max_queries:
+        try:
+            days = (dt.date.fromisoformat(f['date']) - start).days
+            if days < 1 or not 0 < float(f['price']) < 1000000:
+                continue
+        except (ValueError, TypeError, KeyError):
+            continue
+        org, dst = f['origin'], f['destination']
+        a, b = cities.get(org, {}).get('region'), cities.get(dst, {}).get('region')
+        group = (b, 'out') if a == '中国' and b in regions else (a, 'back') if b == '中国' and a in regions else None
+        if group is None:
+            continue
+        # Near-term first, but rotate distant dates periodically.
+        windows = (90, 30, 14, 7, 60, 365)
+        window = windows[(slot // len(regions)) % len(windows)]
+        rank = (days > window, float(f['price']), f['date'], org, dst)
+        groups.setdefault(group, []).append((rank, (org, dst, f['date'])))
+    selected = []
+    order = [(r, d) for r in rotation for d in (('out','back') if slot % 2 == 0 else ('back','out'))]
+    for group in order:
+        if groups.get(group):
+            selected.append(min(groups[group])[1])
+        if len(selected) >= limit:
             break
-    rows, errors = [], []
+    return selected
+
+
+def collect_serpapi(candidates, api_key, max_queries, cities, now):
+    """Fail closed at low quota and report attempted searches accurately."""
+    try:
+        limit = min(2, max_queries, serpapi_remaining(api_key))
+    except Exception as exc:
+        return [], [dict(route='account', date=now.date().isoformat(), reason='quota check: '+type(exc).__name__)], 0, 'quota_unavailable'
+    if limit <= 0:
+        return [], [], 0, 'quota_reserved'
+    selected = serpapi_candidates(candidates, cities, now, limit)
+    rows, errors, attempted = [], [], 0
     for origin, destination, date in selected:
+        attempted += 1
         try:
             rows.extend(serpapi_search(origin, destination, date, api_key))
         except Exception as exc:
-            errors.append(dict(route=f'{origin}-{destination}', date=date, reason=type(exc).__name__))
+            code = getattr(exc, 'code', None)
+            errors.append(dict(route=f'{origin}-{destination}', date=date, reason=str(code or type(exc).__name__)))
+            if code in (401, 403, 429):
+                break
         time.sleep(0.25)
-    return rows, errors, len(selected)
-
+    return rows, errors, attempted, 'partial' if errors else 'ok' if rows else 'no_results'
 
 
 def duffel_search(origin, destination, date, access_token):
@@ -491,11 +544,14 @@ def main():
     serpapi_key = os.getenv('SERPAPI_KEY')
     serpapi_errors = []
     serpapi_queries = 0
+    serpapi_status = 'not_configured'
+    serpapi_accepted = 0
     if serpapi_key:
         base_candidates = latest_prices(f for f in fares if finished - dt.datetime.fromisoformat(f['found_at']) <= dt.timedelta(hours=48))
-        extra, serpapi_errors, serpapi_queries = collect_serpapi(
-            base_candidates, serpapi_key, 1
+        extra, serpapi_errors, serpapi_queries, serpapi_status = collect_serpapi(
+            base_candidates, serpapi_key, 2, config['cities'], finished
         )
+        serpapi_accepted = len(extra)
         fares.extend(extra)
         errors.extend(dict(route=e['route'], month=e['date'], reason='SerpApi '+e['reason']) for e in serpapi_errors)
     duffel_token = os.getenv('DUFFEL_ACCESS_TOKEN')
@@ -527,7 +583,7 @@ def main():
                   route_count=len(ends), query_count=query_count, successful_queries=successful,
                   failed_queries=matrix_failed, coverage_by_route=coverage,
                   sources=dict(**sources,
-                               serpapi=dict(status='not_configured' if not serpapi_key else ('partial' if serpapi_errors else 'ok'), queries=serpapi_queries, failed=len(serpapi_errors)),
+                               serpapi=dict(status=serpapi_status, queries=serpapi_queries, failed=len(serpapi_errors), accepted=serpapi_accepted),
                                duffel=dict(status='not_configured' if not duffel_token or not duffel_token.startswith('duffel_live_') else ('partial' if duffel_errors else 'ok'), queries=duffel_queries, failed=len(duffel_errors)),
                                flightapi=dict(status='not_configured' if not flightapi_key else ('partial' if flightapi_errors else 'ok'), queries=flightapi_queries, failed=len(flightapi_errors))),
                   fares=unique, errors=errors)
