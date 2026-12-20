@@ -39,3 +39,25 @@ class NormalizeTests(unittest.TestCase):
   self.assertEqual(module.route_ends(routes,policy,dt.date(2026,12,12),base),{
    ('HGH','OSA'):dt.date(2027,12,31),('OSA','HGH'):dt.date(2028,1,14),('HGH','CJU'):base
   })
+
+ def test_serpapi_balances_direction_and_rotates_region(self):
+  cities={'HGH':{'region':'中国'},'SHA':{'region':'中国'},'OSA':{'region':'日本'},'CJU':{'region':'韩国'},'HKG':{'region':'香港'}}
+  now=dt.datetime(2026,12,20,0,tzinfo=dt.timezone.utc)
+  rows=[dict(origin=a,destination=b,date='2027-01-01',price=p,source_id='travelpayouts_month_matrix') for a,b,p in [('HGH','CJU',200),('CJU','SHA',300),('HGH','OSA',500),('OSA','SHA',700),('HGH','HKG',400),('HKG','SHA',550)]]
+  selections=[module.serpapi_candidates(rows,cities,now+dt.timedelta(hours=6*n),2) for n in range(3)]
+  for selection in selections:
+   self.assertEqual(len(selection),2)
+   self.assertEqual(sum(a in ('HGH','SHA') for a,b,d in selection),1)
+  self.assertEqual({b if a in ('HGH','SHA') else a for s in selections for a,b,d in s},{'OSA','CJU','HKG'})
+
+ def test_serpapi_reserves_quota_and_stops_on_rate_limit(self):
+  from unittest.mock import patch
+  now=dt.datetime(2026,12,20,0,tzinfo=dt.timezone.utc)
+  with patch.object(module,'serpapi_remaining',return_value=0), patch.object(module,'serpapi_search') as search:
+   self.assertEqual(module.collect_serpapi([], 'test', 2, {}, now),([],[],0,'quota_reserved'))
+   search.assert_not_called()
+  with patch.object(module,'serpapi_remaining',return_value=2),patch.object(module,'serpapi_candidates',return_value=[('HGH','OSA','2027-01-01'),('OSA','SHA','2027-01-02')]),patch.object(module,'serpapi_search',side_effect=module.urllib.error.HTTPError('',429,'limit',None,None)) as search:
+   rows,err,count,status=module.collect_serpapi([], 'test', 2, {}, now)
+   self.assertEqual((rows,count,status),([],1,'partial'))
+   self.assertEqual(err[0]['reason'],'429')
+   search.assert_called_once()
