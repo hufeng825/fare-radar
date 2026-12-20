@@ -190,13 +190,32 @@ def serpapi_candidates(candidates, cities, now, limit):
         window = windows[(slot // len(regions)) % len(windows)]
         rank = (days > window, float(f['price']), f['date'], org, dst)
         groups.setdefault(group, []).append((rank, (org, dst, f['date'])))
+    # Probe a real date even when the cache has no lead for a region.
+    if limit <= 0:
+        return []
+    for region, targets in [('日本', ('OSA','SPK','TYO','UKB','FUK')),
+                            ('韩国', ('SEL','PUS')), ('香港', ('HKG',))]:
+        targets = [t for t in targets if t in cities]
+        homes = [h for h in ('HGH','SHA') if h in cities]
+        if not targets or not homes:
+            continue
+        for i, direction in enumerate(('out','back')):
+            idx = slot + i * 2
+            home, target = homes[idx % len(homes)], targets[idx % len(targets)]
+            org, dst = (home,target) if not i else (target,home)
+            date = (start + dt.timedelta(days=(6,12,25,48,80)[(slot + slot // 15) % 5])).isoformat()
+            groups.setdefault((region,direction), [((False, float('inf'), date, org, dst), (org,dst,date))])
     selected = []
-    order = [(r, d) for r in rotation for d in (('out','back') if slot % 2 == 0 else ('back','out'))]
-    for group in order:
-        if groups.get(group):
-            selected.append(min(groups[group])[1])
-        if len(selected) >= limit:
-            break
+    used = set()
+    directions_order = ('out','back') if slot % 2 == 0 else ('back','out')
+    while groups and len(selected) < limit:
+        preferred = directions_order[len(selected) % 2]
+        group = min(groups, key=lambda g: (g[0] in used, g[1] != preferred, rotation.index(g[0])))
+        rows = groups.pop(group)
+        if group[0] == '韩国' and (slot // 3) % 4:
+            rows = [row for row in rows if 'CJU' not in row[1][:2]] or rows
+        selected.append(min(rows)[1])
+        used.add(group[0])
     return selected
 
 
