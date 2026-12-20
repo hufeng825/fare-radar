@@ -2,8 +2,8 @@
   "version": 1,
   "channels": {
     "wechat:be52eec9a5be8ed1a9ca2a81cc14f900e4bbde4ee75ff879636df543d8e24ecf": {
-      "day": "2026-12-20",
-      "digests": 4,
+      "day": "2026-12-21",
+      "digests": 1,
       "sent": {
         "63aa5c13f35469141ce24cb112f16a47f4b1817bb2cf52449af9ded6e7046602": {
           "price": 662.0,
@@ -433,22 +433,6 @@
           "price": 757.0,
           "date": "2026-12-25"
         },
-        "5d8304f0610c8e081ca4b5fb400cd78a614d6d77b99ef7997d14c122243f835d": {
-          "price": 702.0,
-          "date": "2026-12-20"
-        },
-        "04d30c44b5d8c8cbc95fe626641d1bb7e016af3af93ca7c291b6f34c3239128b": {
-          "price": 702.0,
-          "date": "2026-12-20"
-        },
-        "0ff71331f32f12713d7bd92a1c79cc49a5921419f3dc579029761ae5aaadc47a": {
-          "price": 284.0,
-          "date": "2026-12-20"
-        },
-        "7d11c277c6657b9e05ae21058b695c6d4ffdb8bfe6f9aaabc379ef9227065105": {
-          "price": 284.0,
-          "date": "2026-12-20"
-        },
         "53afc778767bd6913e5f673e9f4d25e6176b432aba4ee57ec20a97033875d0af": {
           "price": 393.0,
           "date": "2027-03-18"
@@ -472,14 +456,6 @@
         "76678130882fb8dda9f208bc3131d9bd39cac5ded7fd4780592e530cb8632135": {
           "price": 454.0,
           "date": "2027-01-05"
-        },
-        "b3af1a6feca419b3a777fd61e55260c5b6cc93b4a5e693a6a99587a5ae566008": {
-          "price": 731.0,
-          "date": "2026-12-20"
-        },
-        "4c163a5d6e63648a986dc9dd6d30b2ea011052c6de6d80657adbaf9e5ab0b543": {
-          "price": 731.0,
-          "date": "2026-12-20"
         },
         "6c0fe354469f1b742e2e149b182c9d7b7c644f51b5089378063e0381b811e5fa": {
           "price": 284.0,
@@ -730,11 +706,11 @@
           "date": "2027-01-07"
         },
         "1b7c74c7f918b106bd25125bff992b80d70ddbbc54e440fe0221e56efe966f5a": {
-          "price": 390.0,
+          "price": 287.0,
           "date": "2027-01-05"
         },
         "04e0d4b1aeddc49641d5a30e7fcbc84c11cfc6013e18114af5b4d958c3e7668e": {
-          "price": 390.0,
+          "price": 287.0,
           "date": "2027-01-05"
         },
         "0f8d6a29552154a9dd5374b2d45a1cdeb17ed58c48dbc2832f69008e889084c8": {
@@ -865,16 +841,32 @@
           "price": 470.0,
           "date": "2027-01-06"
         },
-        "32d463a1d56b253571255de6c65a9378aa9bfb6eb825620dcbb03ccedafb6d23": {
-          "price": 488.0,
-          "date": "2026-12-20"
+        "a78739ef434989862b059c2a24d48e0a09f913fdc29b9b66a165fba2b7592a05": {
+          "price": 449.0,
+          "date": "2027-03-19"
         },
-        "984a3c993cfb007fbb42216b3a89e627935fe7c53ced4b860be07b59ddfcecf5": {
-          "price": 488.0,
-          "date": "2026-12-20"
+        "59fc1d58b719e7fb686f513522d046bebca19adfe184eec0d6ef0acb45958a85": {
+          "price": 449.0,
+          "date": "2027-03-19"
+        },
+        "4c42f9f5e06731de3f4646d4745799e813cc3f737938ddb3ad89e952a3ed6cf9": {
+          "price": 452.0,
+          "date": "2027-01-06"
+        },
+        "754c91c9ad43fa932ae4a3e7f881911a8e94888f710bc69984fb75d0690f4fac": {
+          "price": 452.0,
+          "date": "2027-01-06"
+        },
+        "5194ef15cbaeaae49e09a25784a4c28ea1d5e0fa3343fdef3e0a13f687064fd3": {
+          "price": 469.0,
+          "date": "2027-01-07"
+        },
+        "a61ddaa1c69e539f6248551581e7d6f643d92f662a93bfe11b3ba83605d3eb36": {
+          "price": 469.0,
+          "date": "2027-01-07"
         }
       },
-      "last_jeju": "2026-12-20"
+      "last_jeju": "2026-12-21"
     }
   }
 }
