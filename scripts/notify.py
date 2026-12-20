@@ -115,11 +115,14 @@ def select(fares, channel, config, today):
     per_route = config.get('max_per_route', config['max_items_per_digest'])
     for group, fare in best_by_day.items():
         previous = previous_by_day.get(group)
-        if previous is not None and previous - fare['price'] < config['min_drop_cny']:
+        if previous is not None and previous - fare['price'] < min(config['min_drop_cny'], previous * 0.10):
             continue
         route = (fare['origin'], fare['destination'], bool(fare.get('returnFare')))
         if len(by_route[route]) < per_route:
             by_route[route].append(dict(fare, alert_drop=previous - fare['price']) if previous is not None else fare)
+    pool = [f for rows in by_route.values() for f in rows]
+    if config.get('balance_regions'):
+        return balanced(pool, channel, config['max_items_per_digest'], today, catalog())
     picked = []
     for level in range(per_route):
         for group in by_route.values():
@@ -129,10 +132,48 @@ def select(fares, channel, config, today):
                     return picked
     return picked
 
+def market(f):
+    outbound = f['origin'] in ('HGH', 'SHA', 'PVG')
+    city = f['destination'] if outbound else f['origin']
+    return city, 'round' if f.get('returnFare') else 'out' if outbound else 'back'
+
+
+def balanced(pool, channel, limit, today, cities):
+    cutoff = (dt.date.fromisoformat(today) - dt.timedelta(days=7)).isoformat()
+    recent = channel.get('last_jeju', '') > cutoff
+    options = {}
+    for f in sorted(pool, key=opportunity_order):
+        city, kind = market(f)
+        if city == 'CJU' and recent and not f.get('alert_drop'):
+            continue
+        options.setdefault((city, kind), f)
+    chosen, regions, kinds, used = [], set(), set(), {}
+    counts = {k: sum(kind == k for _, kind in options) for k in ('out', 'back')}
+    while options and len(chosen) < limit:
+        def rank(pair):
+            city, kind = pair
+            region = cities.get(city, {}).get('region')
+            return (kind not in counts or kind in kinds, region in regions,
+                    city == 'CJU', counts.get(kind, 0) != 1, kind in kinds,
+                    city in used, opportunity_order(options[pair]))
+        city, kind = min(options, key=rank)
+        f = options.pop((city, kind))
+        if city in used and (city == 'CJU' or kind in kinds or kind == 'round'
+                             or used[city] == 'round'):
+            continue
+        chosen.append(f)
+        regions.add(cities.get(city, {}).get('region'))
+        kinds.add(kind)
+        used[city] = kind
+    return sorted(chosen, key=opportunity_order)
+
+
 def mark(channel, fares, today):
     count=channel.get('digests',0) if channel.get('day')==today else 0
     sent={k:v for k,v in channel.get('sent',{}).items() if v['date']>=today}
     for f in fares:
+        if market(f)[0] == 'CJU':
+            channel['last_jeju'] = today
         record = dict(price=f['price'], date=f['date'])
         sent[key(f)] = sent[day_key(f)] = record
     channel.update(day=today,digests=count+1,sent=sent)
@@ -317,16 +358,7 @@ def main():
     verified_state = False
     for name,target,send in enabled:
         channel=state['channels'].setdefault(name+':'+target,{})
-        picked=select(fares,channel,cfg,today)
-        if not args.test and fares:
-            def category(f):
-                return 'round' if f.get('returnFare') else 'out' if f['origin'] in ('HGH','SHA') else 'back'
-            leaders = []
-            for kind in ('out','back','round'):
-                options = select([f for f in fares if category(f)==kind],channel,cfg,today)
-                leaders.extend(options[:1])
-            reserved = {day_key(f) for f in leaders}
-            picked = sorted((leaders + [f for f in picked if day_key(f) not in reserved])[:cfg['max_items_per_digest']],key=opportunity_order)
+        picked=select(fares,channel,dict(cfg, balance_regions=True),today)
         limited=channel.get('day')==today and channel.get('digests',0)>=cfg['max_digests_per_day']
         if limited or (not picked and not args.test):
             report['channels'][name]['status'] = 'daily_limit' if limited else 'already_seen' if fares else 'no_match'
