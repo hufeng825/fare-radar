@@ -4,17 +4,17 @@ import {fareData} from './fare-data.js?v=20261031a';
 const $=id=>document.getElementById(id);let mode='out',config,data;
 const dateAfter=n=>offsetDate(today(),n);
 let rangePreset='90';
-$('start').value=today();$('end').value=dateAfter(90);$('end').min=today();$('end').max=dateAfter(730);$('start').max=dateAfter(730);
+$('start').value=today();$('end').value=dateAfter(89);$('end').min=today();$('end').max=dateAfter(730);$('start').max=dateAfter(730);
 try{const saved=JSON.parse(localStorage.getItem('fare-settings')||'null');if(saved)for(const id of ['home','region','budget','direct','minStay','maxStay','sort'])if(saved[id]!==undefined){if(id==='direct')$(id).checked=saved[id];else $(id).value=saved[id];}}catch{}
 function text(tag,value,cls){const el=document.createElement(tag);el.textContent=value;if(cls)el.className=cls;return el;}
 function searchLink(origin,dest,date,returnDate){return googleFlightLink(config.cities,origin,dest,date,returnDate);}
-try{const saved=JSON.parse(localStorage.getItem('fare-range')||'null');if(saved&&['7','30','90','180'].includes(saved.preset)){rangePreset=saved.preset;$('end').value=dateAfter(+rangePreset);}else if(saved?.preset==='custom'&&saved.start>=today()&&saved.start<=saved.end&&saved.end<=dateAfter(730)){rangePreset='custom';$('start').value=saved.start;$('end').value=saved.end;}}catch{}
+try{const saved=JSON.parse(localStorage.getItem('fare-range')||'null');if(saved&&['7','30','90','180'].includes(saved.preset)){rangePreset=saved.preset;$('end').value=dateAfter(+rangePreset-1);}else if(saved?.preset==='custom'&&saved.start>=today()&&saved.start<=saved.end&&saved.end<=dateAfter(730)){rangePreset='custom';$('start').value=saved.start;$('end').value=saved.end;}}catch{}
 function updateRange(){
  document.querySelectorAll('[data-days]').forEach(b=>{const active=b.dataset.days===rangePreset;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});
  $('range-summary').textContent=`${rangePreset==='custom'?'自定义日期':'今天起 '+rangePreset+' 天内'} · ${$('start').value} 至 ${$('end').value} · 日期与「我的监控」同步；微信规则需另行保存`;
  try{localStorage.setItem('fare-range',JSON.stringify({preset:rangePreset,start:$('start').value,end:$('end').value}));}catch{}
 }
-document.querySelectorAll('[data-days]').forEach(b=>b.addEventListener('click',()=>{rangePreset=b.dataset.days;if(rangePreset!=='custom'){$('start').value=today();$('end').value=dateAfter(+rangePreset);}publishDates();updateRange();render();}));
+document.querySelectorAll('[data-days]').forEach(b=>b.addEventListener('click',()=>{rangePreset=b.dataset.days;if(rangePreset!=='custom'){$('start').value=today();$('end').value=dateAfter(+rangePreset-1);}publishDates();updateRange();render();}));
 function publishDates(){dateState.set({start:$('start').value,end:$('end').value},'explore');}
 for(const id of ['start','end'])for(const event of ['input','change'])$(id).addEventListener(event,()=>{rangePreset='custom';publishDates();updateRange();render();});
 dateState.subscribe((range,source)=>{if(source==='explore')return;$('start').value=range.start;$('end').value=range.end;rangePreset='custom';updateRange();render();});

@@ -98,7 +98,10 @@ def opportunity_order(fare):
     return (fare['price'], fare['stops'] + back.get('stops', 0), -found,
             fare['date'], fare['origin'], fare['destination'], back.get('date', ''))
 
-def select(fares, channel, config, today):
+def select(fares, channel, config, today, stats=None):
+    if stats is None:
+        stats = {}
+    stats.update(repeated=0, cooldown=0)
     if channel.get('day')==today and channel.get('digests',0)>=config['max_digests_per_day']:
         return []
     sent = channel.get('sent', {})
@@ -116,13 +119,14 @@ def select(fares, channel, config, today):
     for group, fare in best_by_day.items():
         previous = previous_by_day.get(group)
         if previous is not None and previous - fare['price'] < min(config['min_drop_cny'], previous * 0.10):
+            stats['repeated'] += 1
             continue
         route = (fare['origin'], fare['destination'], bool(fare.get('returnFare')))
         if len(by_route[route]) < per_route:
             by_route[route].append(dict(fare, alert_drop=previous - fare['price']) if previous is not None else fare)
     pool = [f for rows in by_route.values() for f in rows]
     if config.get('balance_regions'):
-        return balanced(pool, channel, config['max_items_per_digest'], today, catalog())
+        return balanced(pool, channel, config['max_items_per_digest'], today, catalog(), stats)
     picked = []
     for level in range(per_route):
         for group in by_route.values():
@@ -138,13 +142,15 @@ def market(f):
     return city, 'round' if f.get('returnFare') else 'out' if outbound else 'back'
 
 
-def balanced(pool, channel, limit, today, cities):
+def balanced(pool, channel, limit, today, cities, stats=None):
     cutoff = (dt.date.fromisoformat(today) - dt.timedelta(days=7)).isoformat()
     recent = channel.get('last_jeju', '') > cutoff
     options = {}
     for f in sorted(pool, key=opportunity_order):
         city, kind = market(f)
         if city == 'CJU' and recent and not f.get('alert_drop'):
+            if stats is not None:
+                stats['cooldown'] += 1
             continue
         options.setdefault((city, kind), f)
     def is_japan(city):
@@ -205,6 +211,27 @@ def google_link(origin,destination,date,return_date=None):
     data=b'\x08\x1c\x10\x02'+leg(origin,destination,date)+(leg(destination,origin,return_date) if return_date else b'')+bytes([64,1,72,1,152,1,1 if return_date else 2])
     return 'https://www.google.com/travel/flights/search?'+urllib.parse.urlencode(dict(tfs=base64.urlsafe_b64encode(data).decode().rstrip('='),hl='zh-CN',curr='CNY',gl='CN'))
 
+def search_link(fare):
+    city, mode = market(fare)
+    home = fare['destination'] if mode == 'back' else fare['origin']
+    params = dict(mode=mode, home=home, query=city, start=fare['date'], end=fare['date'], group='all')
+    if mode == 'round':
+        params['lo'] = params['hi'] = (dt.date.fromisoformat(fare['returnFare']['date']) -
+                                       dt.date.fromisoformat(fare['date'])).days
+    return 'https://hufeng825.github.io/fare-radar/?' + urllib.parse.urlencode(params)
+
+
+def watch_summary(eligible, watch, direct_only, now):
+    # Evaluate both directions before applying the price cap, for the gap display.
+    options = single_leg_candidates(eligible, dict(watch, budget_cny=math.inf), direct_only, now)
+    matches = [f for f in options if f['price'] <= watch['budget_cny']]
+    summary = dict(matches=len({day_key(f) for f in matches}), lows={})
+    for f in sorted(options, key=opportunity_order):
+        kind = market(f)[1]
+        summary['lows'].setdefault(kind, {k: f[k] for k in ('origin', 'destination', 'date', 'price', 'stops')})
+    return matches, summary
+
+
 def message(fares,cities,test=False,markdown=True):
     if test:
         return '候鸟机票雷达 · 通道测试','这是一条推送通道测试消息，不含真实机票报价。\n收到后请回到 Codex 确认邮件/微信实际送达。'
@@ -239,6 +266,7 @@ def message(fares,cities,test=False,markdown=True):
             cap = f" · 上限 ¥{f['watch_budget']:g}" if 'watch_budget' in f else ''
             lines.extend([f"{f['date']} 出发 · 单程 · {stops(f)}{cap} · 缓存发现 {local_time(f)}（北京时间）",
                           link('核实单程', out_link)])
+        lines.append(link('查看当天同路线报价', search_link(f)))
     lines.append(link('查看各地低价排行', 'https://hufeng825.github.io/fare-radar/'))
     return title,'\n\n'.join(lines)
 
@@ -361,8 +389,8 @@ def main():
                     if isinstance(fare, dict) and route_allowed(fare.get('origin'), fare.get('destination'), cities)]
         fares = candidates(eligible, cfg, allowed_routes, now)
         for watch, summary in zip(watches, report.get('one_way', [])):
-            rows = single_leg_candidates(eligible, watch, cfg['direct_only'], now)
-            summary['matches'] = len({day_key(fare) for fare in rows})
+            rows, details = watch_summary(eligible, watch, cfg['direct_only'], now)
+            summary.update(details)
             fares.extend(dict(fare, watch_budget=watch['budget_cny'], watch_name=watch['name']) for fare in rows)
 
             # Rolling round trips follow the same home cities as their single-leg watch.
@@ -371,14 +399,19 @@ def main():
                            budget_cny=1000, per_leg_budget_cny=1000, min_stay=3, max_stay=14)
             fares.extend(candidates(eligible, rolling, allowed_routes, now))
         report['matches'] = len({day_key(fare) for fare in fares})
+    if not args.test:
+        report['snapshot_at'] = snapshot['updated_at']
     failures=0
     verified_state = False
     for name,target,send in enabled:
         channel=state['channels'].setdefault(name+':'+target,{})
-        picked=select(fares,channel,dict(cfg, balance_regions=True),today)
+        stats = report['channels'][name]
+        stats['digests_today'] = channel.get('digests', 0) if channel.get('day') == today else 0
+        stats['daily_limit'] = cfg['max_digests_per_day']
+        picked=select(fares,channel,dict(cfg, balance_regions=True),today,stats)
         limited=channel.get('day')==today and channel.get('digests',0)>=cfg['max_digests_per_day']
         if limited or (not picked and not args.test):
-            report['channels'][name]['status'] = 'daily_limit' if limited else 'already_seen' if fares else 'no_match'
+            report['channels'][name]['status'] = ('daily_limit' if limited else 'cooldown' if stats['cooldown'] else 'already_seen' if fares else 'no_match')
             print(name+': no new eligible opportunities or daily limit reached.');continue
         # Verify persistence before the first send. A later write failure stops subsequent sends.
         if not verified_state:
@@ -392,7 +425,7 @@ def main():
             print(name+': delivery failed; state not marked, inspect channel configuration.');continue
         mark(channel,picked,today)
         store.save(state)
-        report['channels'][name] = {'status': 'accepted', 'count': len(picked)}
+        stats.update(status='accepted', count=len(picked), digests_today=channel['digests'])
         if name == 'wechat':
             for summary in report.get('one_way', []):
                 summary['wechat_items'] = sum(fare.get('watch_name') == summary['name'] for fare in picked)

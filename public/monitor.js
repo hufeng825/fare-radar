@@ -1,3 +1,5 @@
+import {alertLabel,lowLink} from './alert-view.js';
+import {blocked} from './search.js?v=1222b';
 import {today,dateAfter,dayDiff,googleFlightLink} from './core.js?v=20261212a';
 import {searchDestinations,policySignature,MAX_DESTINATIONS} from './destinations.js?v=20261030b';
 import {preserveDraftOnRefresh,dateFilterLabel} from './monitor-state.js?v=20261030d';
@@ -20,7 +22,7 @@ function updateMode(){
 }
 function names(xs){return xs.map(x=>cities[x]?.name||x).join(' / ');}
 function summarize(c){return `${names(c.homes)} ${c.mode==='round'?'⇄':c.mode==='back'?'←':'→'} ${names(c.destinations)} · ${c.depart_start} 至 ${c.depart_end} · ${c.mode==='round'?'往返':'单程'} ≤ ¥${c.budget_cny} / 每程 ≤ ¥${c.per_leg_budget_cny} · ${c.mode==='round'?`停留 ${c.min_stay}–${c.max_stay} 晚 · `:''}${c.wechat_enabled?'微信开启':'微信关闭'} · 每天最多 ${c.max_digests_per_day} 次`;}
-function check(c){if(!$('monitor-form').checkValidity())throw Error('请填写有效的预算、日期和停留天数。');if(!c.homes.length||!c.destinations.length)throw Error('请选择出发城市，并至少添加一个关注目的地。');if(c.destinations.length>MAX_DESTINATIONS)throw Error('最多关注 12 个目的地。');if(c.destinations.some(d=>!known[d]&&!routeConfig.cities[d]))throw Error('目的地不在城市目录中，请重新搜索添加。');if(c.depart_start>c.depart_end||c.depart_end>dateAfter(today(),730)||c.depart_end<today())throw Error('请选择有效的出发日期，最晚可到今天起两年内。');if(c.min_stay>c.max_stay)throw Error('最少停留天数不能大于最多停留天数。');return true;}
+function check(c){if(!$('monitor-form').checkValidity())throw Error('请填写有效的预算、日期和停留天数。');if(!c.homes.length||!c.destinations.length)throw Error('请选择出发城市，并至少添加一个关注目的地。');if(c.homes.length===1&&c.homes[0]==='SHA'&&c.destinations.some(d=>blocked('SHA',cities[d]?.region)))throw Error('香港和韩国仅监控杭州航线，请勾选杭州或移除相关目的地。');if(c.destinations.length>MAX_DESTINATIONS)throw Error('最多关注 12 个目的地。');if(c.destinations.some(d=>!known[d]&&!routeConfig.cities[d]))throw Error('目的地不在城市目录中，请重新搜索添加。');if(c.depart_start>c.depart_end||c.depart_end>dateAfter(today(),730)||c.depart_end<today())throw Error('请选择有效的出发日期，最晚可到今天起两年内。');if(c.min_stay>c.max_stay)throw Error('最少停留天数不能大于最多停留天数。');return true;}
 function element(tag,value,cls){const e=document.createElement(tag);if(value!==undefined)e.textContent=value;if(cls)e.className=cls;return e;}
 function searchAction(label,url){const a=element('a',label);a.href=url;a.target='_blank';a.rel='noreferrer';return a;}
 function renderWatched(){
@@ -117,7 +119,8 @@ function preview(){
  if(!ready)return;
  const c=draft(),changed=dirty(c);
  remember(c);
- $('watch-summary').textContent = summarize(c);
+ $('watch-summary').textContent = (changed?'草稿预览 · ':'')+summarize(c);
+ $('board-open').hidden=true;
  $('monitor-applied').textContent = dateFilterLabel(c);
  $('watch-state').textContent=`${saved.enabled?'后台监控开启':'后台监控暂停'} · ${saved.wechat_enabled?'微信开启':'微信关闭'}${changed?' · 有本机草稿':''}`;
  $('draft-state').textContent=changed?'本机草稿待同步':'已与云端规则一致';
@@ -138,8 +141,11 @@ function preview(){
  const stale = age > 24*3600000;
  $('watch-health').textContent=faresLoading?'正在读取票价…':snapshot.status==='error'?'票价读取失败':
   Number.isFinite(age)?`票价更新 ${localTime(snapshot.updated_at)}${stale?' · 快照超过 24 小时':''}`:'暂无票价快照';
- const routes = watchedRoutes(c);
+ const routes = watchedRoutes(c).filter(([a,b])=>!blocked(c.mode==='back'?b:a,cities[c.mode==='back'?a:b]?.region));
  updateRouteFilter(routes,c);
+ $('board-open').hidden=false;
+ $('board-open').href='./?'+new URLSearchParams({mode:c.mode,start:c.depart_start,end:c.depart_end,lo:c.min_stay,hi:c.max_stay,area:'',
+    direct:c.direct_only?'1':'0',home:c.homes.length===1?c.homes[0]:'',query:c.destinations.length===1?c.destinations[0]:'',group:'route'});
  const selectedRoute = $('match-route').value;
  const shownRoutes = routes.filter(([a,b]) => !selectedRoute || a+'-'+b === selectedRoute);
  const shown = f => !selectedRoute || f.origin+'-'+f.destination === selectedRoute;
@@ -207,18 +213,20 @@ async function loadAlertStatus() {
    item.append(element('strong', watch.name + (watch.priority ? ' · 优先推送' : '')), element('span',
     `单程 ≤ ${cny(watch.budget_cny)} · 未来 ${watch.days} 天 · ${watch.direct_only?'直飞':'可中转'} · 去程和返程分别提醒`),
     element('small',result+wechat));
+   for(const kind of ['out','back']){
+    const f=watch.lows?.[kind];
+    if(!f)continue;
+    const diff=f.price-watch.budget_cny;
+    const a=element('a',names([f.origin])+' → '+names([f.destination])+' '+cny(f.price)+(diff>0?' · 超 '+cny(diff):' · 达标')+' ↗');
+    a.href=lowLink(f);
+    item.append(a);
+   }
    return item;
   }));
   const channel = report.channels?.wechat;
-  const labels = {
-   accepted:`微信平台已受理 ${channel?.count || 0} 条`,
-   already_seen:'已有达标行程，暂无新低价或足额降价',
-   no_match:'本轮没有达标报价',
-   daily_limit:'已达今天推送上限',
-   failed:'微信发送失败'
-  };
-  const runLabels = {paused:'后台监控已暂停',unconfigured:'暂无可用的推送渠道',no_snapshot:'本轮缺少票价快照',stale:'本轮快照已过期',checking:'本轮推送未完成'};
-  status.textContent = '推送检查 '+localTime(report.checked_at)+' · '+(runLabels[report.status] || labels[channel?.status] || '本轮微信未启用');
+  status.textContent = '推送检查 '+localTime(report.checked_at)+' · '+alertLabel(report)+
+   (channel?.daily_limit?' · 当日摘要 '+channel.digests_today+'/'+channel.daily_limit:'')+
+   (channel?.repeated?' · '+channel.repeated+' 个选项未达重复提醒条件':'');
  } catch {
   status.textContent = '暂无后台推送记录';
  }
@@ -245,7 +253,7 @@ $('clear-destinations').addEventListener('click',()=>{watched.clear();renderWatc
 $('reset-policy').addEventListener('click',()=>{fill(saved,true);$('destination-status').textContent='已恢复云端保存的关注列表和条件。';preview();});
 $('monitor-form').addEventListener('submit',e=>{e.preventDefault();try{const c=draft();check(c);if(!dirty(c))return;const body='由候鸟机票雷达配置页面提交。仅仓库主人提交的配置会被自动应用。\n\n```json\n'+JSON.stringify(c,null,2)+'\n```';const url=`https://github.com/${repo}/issues/new?`+new URLSearchParams({title:'候鸟配置：更新监控规则',body});window.open(url,'_blank','noopener,noreferrer');$('draft-state').textContent='请在 GitHub 点击 Create 确认；提交后回来刷新。';}catch(e){$('draft-state').textContent=e.message;}});
 $('monitor-mode').addEventListener('change',updateMode);
-$('monitor-period').addEventListener('change',()=>{const v=$('monitor-period').value;if(v==='next-year'){const y=+today().slice(0,4)+1;$('monitor-start').value=`${y}-01-01`;$('monitor-end').value=`${y}-12-31`;}else if(v!=='custom'){$('monitor-start').value=today();$('monitor-end').value=dateAfter(today(),+v);}publishDates();});
+$('monitor-period').addEventListener('change',()=>{const v=$('monitor-period').value;if(v==='next-year'){const y=+today().slice(0,4)+1;$('monitor-start').value=`${y}-01-01`;$('monitor-end').value=`${y}-12-31`;}else if(v!=='custom'){$('monitor-start').value=today();$('monitor-end').value=dateAfter(today(),+v-1);}publishDates();});
 for(const id of ['monitor-start','monitor-end']){for(const event of ['input','change'])$(id).addEventListener(event,()=>{$('monitor-period').value='custom';publishDates();preview();});}
 $('apply-dates').addEventListener('click',()=>{publishDates();preview();$('match-heading').focus({preventScroll:true});$('match-heading').scrollIntoView({behavior:'smooth'});});
 $('monitor-form').addEventListener('change',()=>{visibleCount=8;preview();});

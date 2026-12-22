@@ -8,9 +8,11 @@ import urllib.request
 import urllib.error
 import urllib.parse
 try:
+    from compare import compare_published
     from destinations import catalog, expand_config, route_allowed
     from oneway import deadline, directions, load_watches
 except ModuleNotFoundError:
+    from scripts.compare import compare_published
     from scripts.destinations import catalog, expand_config, route_allowed
     from scripts.oneway import deadline, directions, load_watches
 
@@ -617,6 +619,7 @@ def main():
                                duffel=dict(status='not_configured' if not duffel_token or not duffel_token.startswith('duffel_live_') else ('partial' if duffel_errors else 'ok'), queries=duffel_queries, failed=len(duffel_errors)),
                                flightapi=dict(status='not_configured' if not flightapi_key else ('partial' if flightapi_errors else 'ok'), queries=flightapi_queries, failed=len(flightapi_errors))),
                   fares=unique, errors=errors)
+    compare_published(result)
     target=ROOT/'public/data/fares.json'
     temp=target.with_suffix('.tmp')
     temp.write_text(json.dumps(result,ensure_ascii=False,indent=2))
