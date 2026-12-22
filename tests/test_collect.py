@@ -48,7 +48,13 @@ class NormalizeTests(unittest.TestCase):
   for selection in selections:
    self.assertEqual(len(selection),2)
    self.assertEqual(sum(a in ('HGH','SHA') for a,b,d in selection),1)
-  self.assertEqual({b if a in ('HGH','SHA') else a for s in selections for a,b,d in s},{'OSA','CJU','HKG'})
+  self.assertEqual({b if a in ('HGH','SHA') else a for s in selections for a,b,d in s},
+                   {'OSA','CJU','HKG'})
+  for offers in (rows, []):
+   for slot in range(6):
+    selection = module.serpapi_candidates(offers,cities,now+dt.timedelta(hours=6*slot),6)
+    self.assertTrue(all('SHA' not in (a,b) or 'OSA' in (a,b) for a,b,_ in selection))
+    self.assertTrue(any('HKG' in (a,b) and 'HGH' in (a,b) for a,b,_ in selection))
 
  def test_serpapi_reserves_quota_and_stops_on_rate_limit(self):
   from unittest.mock import patch

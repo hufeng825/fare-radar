@@ -8,10 +8,10 @@ import urllib.request
 import urllib.error
 import urllib.parse
 try:
-    from destinations import catalog, expand_config
+    from destinations import catalog, expand_config, route_allowed
     from oneway import deadline, directions, load_watches
 except ModuleNotFoundError:
-    from scripts.destinations import catalog, expand_config
+    from scripts.destinations import catalog, expand_config, route_allowed
     from scripts.oneway import deadline, directions, load_watches
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,13 +58,16 @@ def normalize(row, origin, destination, start, end, now=None, collected_at=None)
     except (KeyError, ValueError, TypeError, OverflowError, AttributeError):
         return None
 
-def route_ends(routes, policy, start, base_end, watches=()):
-    ends = {tuple(route): base_end for route in routes}
+def route_ends(routes, policy, start, base_end, watches=(), *, cities=None):
+    cities = catalog() if cities is None else cities
+    ends = {tuple(route): base_end for route in routes if route_allowed(*route, cities)}
     if not policy['enabled']:
         return ends
     departure_end = dt.date.fromisoformat(policy['depart_end'])
     for home in policy['homes']:
         for dest in policy['destinations']:
+            if not route_allowed(home, dest, cities):
+                continue
             if policy['mode'] != 'back':
                 ends[home, dest] = max(base_end, departure_end)
             if policy['mode'] != 'out':
@@ -72,7 +75,8 @@ def route_ends(routes, policy, start, base_end, watches=()):
                 ends[dest, home] = max(base_end, departure_end + dt.timedelta(days=days))
     for watch in watches:
         for route in directions(watch):
-            ends[route] = max(ends.get(route, base_end), deadline(start, watch))
+            if route_allowed(*route, cities):
+                ends[route] = max(ends.get(route, base_end), deadline(start, watch))
     return ends
 
 def latest_prices(fares):
@@ -181,6 +185,8 @@ def serpapi_candidates(candidates, cities, now, limit):
         except (ValueError, TypeError, KeyError):
             continue
         org, dst = f['origin'], f['destination']
+        if not route_allowed(org, dst, cities):
+            continue
         a, b = cities.get(org, {}).get('region'), cities.get(dst, {}).get('region')
         group = (b, 'out') if a == '中国' and b in regions else (a, 'back') if b == '中国' and a in regions else None
         if group is None:
@@ -196,12 +202,15 @@ def serpapi_candidates(candidates, cities, now, limit):
     for region, targets in [('日本', ('OSA','SPK','TYO','UKB','FUK')),
                             ('韩国', ('SEL','PUS')), ('香港', ('HKG',))]:
         targets = [t for t in targets if t in cities]
-        homes = [h for h in ('HGH','SHA') if h in cities]
-        if not targets or not homes:
-            continue
         for i, direction in enumerate(('out','back')):
             idx = slot + i * 2
-            home, target = homes[idx % len(homes)], targets[idx % len(targets)]
+            if not targets:
+                continue
+            target = targets[idx % len(targets)]
+            homes = [h for h in ('HGH', 'SHA') if h in cities and route_allowed(h, target, cities)]
+            if not homes:
+                continue
+            home = homes[idx % len(homes)]
             org, dst = (home,target) if not i else (target,home)
             date = (start + dt.timedelta(days=(6,12,25,48,80)[(slot + slot // 15) % 5])).isoformat()
             groups.setdefault((region,direction), [((False, float('inf'), date, org, dst), (org,dst,date))])
@@ -498,8 +507,10 @@ def main():
     start = dt.datetime.now(TZ).date()
     end = start + dt.timedelta(days=365)
     policy=json.loads((ROOT/'notifications.json').read_text())
-    config=expand_config(config,policy)
-    ends = route_ends(config['routes'], policy, start, end, load_watches(ROOT, catalog()))
+    known = catalog()
+    config = expand_config(config, policy, known)
+    watches = load_watches(ROOT, known)
+    ends = route_ends(config['routes'], policy, start, end, watches, cities={**known, **config['cities']})
     fares, errors = [], []
     collected_at = dt.datetime.now(UTC)
     # Preserve the original request rate, but overlap network latency.

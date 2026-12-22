@@ -100,3 +100,15 @@ class NotifyTests(unittest.TestCase):
   rows=[FARE,dict(FARE,price=420,date='2026-11-02'),dict(FARE,price=480,destination='TYO')]
   picked=n.select(rows,{},dict(CONFIG,max_items_per_digest=2,max_per_route=2),'2026-10-26')
   self.assertEqual([f['destination'] for f in picked],['OSA','TYO'])
+
+ def test_japan_leads_digest_in_both_directions_with_hangzhou_slot(self):
+  fares = [dict(FARE, origin='HGH', destination='HKG', price=120),
+           dict(FARE, origin='SEL', destination='HGH', price=150),
+           dict(FARE, origin='SHA', destination='OSA', price=400),
+           dict(FARE, origin='TYO', destination='HGH', price=390),
+           dict(FARE, origin='HGH', destination='FUK', price=450)]
+  config = dict(CONFIG, max_items_per_digest=3, balance_regions=True)
+  picked = n.select(fares, {}, config, '2026-10-26')
+  self.assertEqual({(f['origin'], f['destination']) for f in picked[:2]}, {('SHA','OSA'), ('TYO','HGH')})
+  self.assertEqual((picked[2]['origin'],picked[2]['destination']), ('HGH','HKG'))
+  self.assertEqual(n.select(fares, {}, dict(config,max_items_per_digest=1), '2026-10-26'), [fares[3]])

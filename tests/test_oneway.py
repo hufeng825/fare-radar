@@ -29,9 +29,22 @@ class SingleLegTests(unittest.TestCase):
         ]
         matches = {(r['origin'], r['destination']) for watch in WATCHES
                    for r in notify.single_leg_candidates(rows, watch, True, NOW)}
-        self.assertEqual(matches, {('HGH','TAE'), ('CJU','HGH'), ('HGH','HKG'), ('SHA','SEL'), ('HGH','FUK')})
+        self.assertEqual(matches, {('HGH','TAE'), ('CJU','HGH'), ('HGH','HKG'), ('HGH','FUK')})
         self.assertTrue(any(r['origin']=='SEL' for w in WATCHES for r in notify.single_leg_candidates(rows,w,False,NOW)))
-        self.assertEqual(len({pair for w in WATCHES for pair in oneway.directions(w)}),348)
+        self.assertEqual(len({pair for w in WATCHES for pair in oneway.directions(w)}),318)
+
+    def test_blocked_routes_cannot_return_through_either_watch_or_airport_alias(self):
+        cities = destinations.catalog()
+        blocked = {('SHA','HKG'), ('HKG','SHA'), ('SHA','SEL'), ('SEL','SHA'),
+                   ('PVG','ICN'), ('GMP','PVG')}
+        config = {'cities':cities, 'routes':list(blocked)}
+        policy = dict(enabled=True, mode='round', homes=['SHA','HGH'], destinations=['HKG','SEL','OSA'],
+                      depart_end='2027-10-01', max_stay=14)
+        expanded = destinations.expand_config(config,policy,cities)
+        self.assertTrue(blocked.isdisjoint(map(tuple,expanded['routes'])))
+        ends = collect.route_ends(config['routes'],policy,TODAY,TODAY+dt.timedelta(days=180),WATCHES,cities=cities)
+        self.assertTrue(blocked.isdisjoint(ends))
+        self.assertTrue({('HGH','HKG'), ('SEL','HGH'), ('SHA','OSA'), ('OSA','SHA')} <= ends.keys())
 
     def test_extends_both_directions_without_truncating_existing_roundtrip_request(self):
         policy = dict(enabled=True, mode='round', homes=['SHA'], destinations=['OSA'],

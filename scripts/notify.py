@@ -16,11 +16,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 try:
-    from destinations import catalog, expand_config
-    from oneway import directions, load_watches
+    from destinations import catalog, expand_config, route_allowed
+    from oneway import deadline, directions, load_watches
 except ModuleNotFoundError:
-    from scripts.destinations import catalog, expand_config
-    from scripts.oneway import directions, load_watches
+    from scripts.destinations import catalog, expand_config, route_allowed
+    from scripts.oneway import deadline, directions, load_watches
 
 ROOT = Path(__file__).resolve().parents[1]
 BRANCH = 'notification-state'
@@ -147,13 +147,25 @@ def balanced(pool, channel, limit, today, cities):
         if city == 'CJU' and recent and not f.get('alert_drop'):
             continue
         options.setdefault((city, kind), f)
+    def is_japan(city):
+        return cities.get(city, {}).get('region') == '日本'
+
     chosen, regions, kinds, used = [], set(), set(), {}
     counts = {k: sum(kind == k for _, kind in options) for k in ('out', 'back')}
     while options and len(chosen) < limit:
+        # Reserve the last slot for an eligible Hangzhou fare when Japan
+        # already leads the digest and Hong Kong/Korea is also available.
+        prefer_hangzhou = (len(chosen) == limit - 1 and '日本' in regions
+                           and not regions.intersection(('香港', '韩国')))
+
         def rank(pair):
             city, kind = pair
             region = cities.get(city, {}).get('region')
-            return (kind not in counts or kind in kinds, region in regions,
+            home = options[pair]['destination'] if kind == 'back' else options[pair]['origin']
+            priority = 0 if is_japan(city) else 1
+            if prefer_hangzhou and home == 'HGH' and region in ('香港', '韩国'):
+                priority = -1
+            return (priority, kind not in counts or kind in kinds, region in regions,
                     city == 'CJU', counts.get(kind, 0) != 1, kind in kinds,
                     city in used, opportunity_order(options[pair]))
         city, kind = min(options, key=rank)
@@ -165,7 +177,9 @@ def balanced(pool, channel, limit, today, cities):
         regions.add(cities.get(city, {}).get('region'))
         kinds.add(kind)
         used[city] = kind
-    return sorted(chosen, key=opportunity_order)
+    return sorted(chosen, key=lambda fare: (
+        not is_japan(market(fare)[0]), opportunity_order(fare)
+    ))
 
 
 def mark(channel, fares, today):
@@ -298,13 +312,15 @@ def main():
     watches = load_watches(ROOT, known)
     for watch in watches:
         routecfg = expand_config(routecfg, watch, known)
+    allowed_routes = {tuple(route) for route in routecfg['routes']}
+    cities = {**known, **routecfg['cities']}
     now = dt.datetime.now(dt.timezone.utc)
     today = now.astimezone(TZ).date().isoformat()
     report = {'checked_at': now.isoformat(), 'status': 'checking', 'matches': 0, 'channels': {}}
     if watches:
         report['one_way'] = [
             {'name': watch['name'], 'budget_cny': watch['budget_cny'], 'days': watch['horizon_days'],
-             'direct_only': cfg['direct_only'], 'matches': None, 'wechat_items': 0}
+             'direct_only': cfg['direct_only'], 'priority': '日本' in watch['regions'], 'matches': None, 'wechat_items': 0}
             for watch in watches
         ]
     def report_status(status):
@@ -341,18 +357,19 @@ def main():
         if not 0<=(now-updated).total_seconds()<=24*3600:
             report_status('stale')
             print('Snapshot stale; skipped.');return
-        fares=candidates(snapshot['fares'],cfg,{tuple(r) for r in routecfg['routes']},now)
+        eligible = [fare for fare in snapshot['fares']
+                    if isinstance(fare, dict) and route_allowed(fare.get('origin'), fare.get('destination'), cities)]
+        fares = candidates(eligible, cfg, allowed_routes, now)
         for watch, summary in zip(watches, report.get('one_way', [])):
-            rows = single_leg_candidates(snapshot['fares'], watch, cfg['direct_only'], now)
+            rows = single_leg_candidates(eligible, watch, cfg['direct_only'], now)
             summary['matches'] = len({day_key(fare) for fare in rows})
             fares.extend(dict(fare, watch_budget=watch['budget_cny'], watch_name=watch['name']) for fare in rows)
-        # Cross-region rolling pairs are independent of the optional custom watch.
-        if watches:
-            all_dest = sorted({d for watch in watches for d in watch['destinations']})
-            rolling = dict(cfg, homes=['HGH','SHA'], destinations=all_dest, mode='round',
-                           depart_start=today, depart_end=(now.astimezone(TZ).date()+dt.timedelta(days=365)).isoformat(),
+
+            # Rolling round trips follow the same home cities as their single-leg watch.
+            rolling = dict(cfg, homes=watch['homes'], destinations=watch['destinations'], mode='round',
+                           depart_start=today, depart_end=deadline(dt.date.fromisoformat(today), watch).isoformat(),
                            budget_cny=1000, per_leg_budget_cny=1000, min_stay=3, max_stay=14)
-            fares.extend(candidates(snapshot['fares'], rolling, {tuple(r) for r in routecfg['routes']}, now))
+            fares.extend(candidates(eligible, rolling, allowed_routes, now))
         report['matches'] = len({day_key(fare) for fare in fares})
     failures=0
     verified_state = False

@@ -204,7 +204,7 @@ async function loadAlertStatus() {
    const item = element('li');
    const result = watch.matches == null ? '等待查价' : watch.matches ? `本轮 ${watch.matches} 个达标出发选项` : '本轮暂无达标报价';
    const wechat = watch.wechat_items ? ` · 微信已受理 ${watch.wechat_items} 条` : '';
-   item.append(element('strong', watch.name), element('span',
+   item.append(element('strong', watch.name + (watch.priority ? ' · 优先推送' : '')), element('span',
     `单程 ≤ ${cny(watch.budget_cny)} · 未来 ${watch.days} 天 · ${watch.direct_only?'直飞':'可中转'} · 去程和返程分别提醒`),
     element('small',result+wechat));
    return item;

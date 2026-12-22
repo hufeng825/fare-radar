@@ -12,10 +12,9 @@
     "budget_cny": 500
   },
   {
-    "name": "杭沪 ↔ 韩国",
+    "name": "杭州 ↔ 韩国",
     "homes": [
-      "HGH",
-      "SHA"
+      "HGH"
     ],
     "destinations": [],
     "regions": [
@@ -24,10 +23,9 @@
     "budget_cny": 500
   },
   {
-    "name": "杭沪 ↔ 香港",
+    "name": "杭州 ↔ 香港",
     "homes": [
-      "HGH",
-      "SHA"
+      "HGH"
     ],
     "destinations": [],
     "regions": [
