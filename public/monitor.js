@@ -1,5 +1,5 @@
-import {alertLabel,lowLink} from './alert-view.js';
-import {blocked} from './search.js?v=1222b';
+import {alertLabel,lowLink,currentWatch} from './alert-view.js?v=1222c';
+import {blocked} from './search.js?v=1222c';
 import {today,dateAfter,dayDiff,googleFlightLink} from './core.js?v=20261212a';
 import {searchDestinations,policySignature,MAX_DESTINATIONS} from './destinations.js?v=20261030b';
 import {preserveDraftOnRefresh,dateFilterLabel} from './monitor-state.js?v=20261030d';
@@ -200,15 +200,29 @@ function preview(){
  results.append(renderManual(shownRoutes,c));
 }
 
+let lastReport;
 async function loadAlertStatus() {
- const status = $('alert-status');
  try {
-  const report = await json('./data/alerts.json?t='+Date.now(),8000);
+  lastReport=await json('./data/alerts.json?t='+Date.now(),8000);
+ } catch {
+  lastReport=null;
+ }
+ showAlertStatus();
+}
+function showAlertStatus(){
+  const report=lastReport;
+  const status=$('alert-status');
+  $('oneway-status').hidden=true;
+  if(!report){status.textContent='暂无后台推送记录';return;}
+  if(report.snapshot_at&&snapshot.updated_at&&report.snapshot_at!==snapshot.updated_at){
+    status.textContent='推送记录与票价批次不同，请稍后刷新';return;
+  }
   const watches = $('oneway-status');
   watches.hidden = !report.one_way?.length;
-  $('oneway-rules').replaceChildren(...(report.one_way || []).map(watch => {
+  $('oneway-rules').replaceChildren(...(report.one_way || []).map(rule => {
+   const watch=currentWatch(rule,snapshot,cities);
    const item = element('li');
-   const result = watch.matches == null ? '等待查价' : watch.matches ? `本轮 ${watch.matches} 个达标出发选项` : '本轮暂无达标报价';
+   const result = watch.matches == null ? '等待查价' : watch.matches ? `当前 ${watch.matches} 个达标出发选项` : '当前暂无达标报价';
    const wechat = watch.wechat_items ? ` · 微信已受理 ${watch.wechat_items} 条` : '';
    item.append(element('strong', watch.name + (watch.priority ? ' · 优先推送' : '')), element('span',
     `单程 ≤ ${cny(watch.budget_cny)} · 未来 ${watch.days} 天 · ${watch.direct_only?'直飞':'可中转'} · 去程和返程分别提醒`),
@@ -218,7 +232,7 @@ async function loadAlertStatus() {
     if(!f)continue;
     const diff=f.price-watch.budget_cny;
     const a=element('a',names([f.origin])+' → '+names([f.destination])+' '+cny(f.price)+(diff>0?' · 超 '+cny(diff):' · 达标')+' ↗');
-    a.href=lowLink(f);
+    a.href=lowLink(f)+(watch.direct_only?'&direct=1':'');
     item.append(a);
    }
    return item;
@@ -227,10 +241,9 @@ async function loadAlertStatus() {
   status.textContent = '推送检查 '+localTime(report.checked_at)+' · '+alertLabel(report)+
    (channel?.daily_limit?' · 当日摘要 '+channel.digests_today+'/'+channel.daily_limit:'')+
    (channel?.repeated?' · '+channel.repeated+' 个选项未达重复提醒条件':'');
- } catch {
-  status.textContent = '暂无后台推送记录';
- }
 }
+setInterval(()=>{if(!document.hidden&&lastReport)showAlertStatus();},60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&lastReport)showAlertStatus();});
 
 function showWorkspace(name){document.querySelector('.monitor-panel').hidden=name!=='monitor';$('explore-panel').hidden=name!=='explore';for(const n of ['monitor','explore']){$('tab-'+n).classList.toggle('active',n===name);$('tab-'+n).setAttribute('aria-pressed',String(n===name));}}
 for(const name of ['monitor','explore'])$('tab-'+name).addEventListener('click',()=>showWorkspace(name));
@@ -270,6 +283,7 @@ dateState.subscribe((range,source)=>{if(source==='monitor')return;$('monitor-sta
 fareData.subscribe(event=>{
  faresLoading=event.status==='loading';
  snapshot=event.status==='ready'?event.snapshot:{fares:[],status:event.status,updated_at:null};
+ if(lastReport)showAlertStatus();
  preview();
 });
 async function loadFares(force=true){try{await fareData.load(force);}catch{}}

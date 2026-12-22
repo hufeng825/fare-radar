@@ -348,6 +348,7 @@ def main():
     if watches:
         report['one_way'] = [
             {'name': watch['name'], 'budget_cny': watch['budget_cny'], 'days': watch['horizon_days'],
+             'homes': watch['homes'], 'destinations': watch['destinations'],
              'direct_only': cfg['direct_only'], 'priority': '日本' in watch['regions'], 'matches': None, 'wechat_items': 0}
             for watch in watches
         ]

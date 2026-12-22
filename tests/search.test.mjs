@@ -39,3 +39,16 @@ test('excludes Shanghai in either direction for Korea and HK, filters invalid an
  assert.equal(v.lists.out.length,1)
  assert.equal(v.lists.back.length,0)
 })
+
+import {currentWatch} from '../public/alert-view.js'
+test('a low that expires after the push check is replaced and cannot survive as an active alert link',()=>{
+ const expired={...out,price:300,found_at:'2026-12-20T03:59Z'}
+ const watch={matches:2,days:365,homes:['SHA'],destinations:['OSA'],budget_cny:500,lows:{out:expired}}
+ const snapshot={updated_at:'2026-12-22T03:00Z',fares:[expired,out,{...out,stops:1,price:495},back,mixed]}
+ const current=currentWatch(watch,snapshot,cities,first,now)
+ assert.equal(current.matches,1)
+ assert.equal(current.lows.out.price,480)
+ assert.equal(current.lows.back.price,520)
+ assert.equal(watch.lows.out.price,300)
+ assert.equal(currentWatch(watch,snapshot,cities,first,now+48*3600000).lows.out,undefined)
+})

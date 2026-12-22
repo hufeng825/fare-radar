@@ -47,7 +47,7 @@ export function windowFor(s,first){
 export function compare(a,b){
   return a.total-b.total||a.changes-b.changes||b.found-a.found||a.date.localeCompare(b.date)
 }
-export function search(s,cities,fares,first,now){
+export function search(s,cities,fares,first,now,includeRound=true){
   const {start,end}=windowFor(s,first)
   const stayOK=[s.lo,s.hi].every(v=>/^\d+$/.test(v)&&+v>=1&&+v<=90)&&+s.lo<=+s.hi
   if(!stayOK&&s.mode==='round')throw Error('停留晚数须为 1–90，最多不能小于最少。')
@@ -68,7 +68,7 @@ export function search(s,cities,fares,first,now){
     }
     if(f.date<=end&&(!s.home||s.home===home))lists[back?'back':'out'].push({...f,dest,total:f.price,changes:f.stops,found})
   }
-  if(stayOK)for(const a of lists.out)for(const b of returns.get(a.dest)||[]){
+  if(includeRound&&stayOK)for(const a of lists.out)for(const b of returns.get(a.dest)||[]){
     if(!s.mix&&a.origin!==b.destination)continue
     const nights=dayDiff(a.date,b.date)
     if(nights>=+s.lo&&nights<=+s.hi)lists.round.push({...a,back:b,nights,

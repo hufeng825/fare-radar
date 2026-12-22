@@ -1,7 +1,7 @@
 import {today,dateAfter,googleFlightLink} from './core.js'
 import {fareData} from './fare-data.js'
-import {defaults,readSearch,encodeSearch,search,windowFor,modes,blocked,isHome,keywords} from './search.js?v=1222b'
-import {alertLabel,lowLink} from './alert-view.js'
+import {defaults,readSearch,encodeSearch,search,windowFor,modes,blocked,isHome,keywords} from './search.js?v=1222c'
+import {alertLabel,lowLink,currentWatch} from './alert-view.js?v=1222c'
 
 const $=id=>document.getElementById(id)
 const labels={out:'去程',back:'返程',round:'往返'}
@@ -121,7 +121,8 @@ function showAlerts(){
   const w=report.channels?.wechat
   root.append(el('b',alertLabel(report)),el('small',when(report.checked_at)+' 检查'+(w?.daily_limit?' · 当日摘要 '+w.digests_today+'/'+w.daily_limit:'')))
   if(w?.repeated)root.append(el('small',w.repeated+' 个选项已提醒且未达降价幅度'))
-  for(const watch of report.one_way||[]){
+  for(const rule of report.one_way||[]){
+    const watch=currentWatch(rule,snap,cities)
     const card=el('div',null,'watch')
     card.append(el('b',watch.name),el('span',watch.matches==null?'待查':watch.matches+' 个达标'))
     card.append(el('small','单程 ≤ ¥'+watch.budget_cny+' · '+watch.days+' 天'+(watch.priority?' · 优先提醒':'')+(watch.direct_only?' · 直飞':'')))
@@ -130,7 +131,7 @@ function showAlerts(){
       if(!f)continue
       const diff=f.price-watch.budget_cny
       const a=el('a',route(f)+' '+price(f.price)+' ↗')
-      a.href=lowLink(f)
+      a.href=lowLink(f)+(watch.direct_only?'&direct=1':'')
       a.title=f.date+' '+stop(f)
       a.append(el('small',diff>0?'超 '+price(diff):'达标',diff>0?'':'good'))
       card.append(a)
@@ -288,11 +289,21 @@ $('refresh').onclick=load
 let last=Date.now()
 setInterval(()=>{
   if(document.hidden||loading)return
-  if(day!==today()||Date.now()-last>=900000){last=Date.now();load()}
+  checkFreshness()
 },60000)
-document.addEventListener('visibilitychange',()=>{
-  if(!document.hidden&&(day!==today()||Date.now()-last>=900000)){last=Date.now();load()}
-})
+function checkFreshness(){
+  if(loading)return
+  if(day!==today()||Date.now()-last>=900000){load();return}
+  if(snap?.fares.some(f=>Date.parse(f.found_at)+172800000>=lastCheck&&Date.parse(f.found_at)+172800000<Date.now())){
+    const expanded=limit
+    render()
+    if(view&&expanded>20){limit=expanded;draw()}
+    showAlerts()
+  }
+  lastCheck=Date.now()
+}
+let lastCheck=Date.now()
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkFreshness()})
 // Opening a message must not replace the user’s usual search. Editing it starts a new search.
 function leaveLink(event){
   if(!linked||event.type==='click'&&!event.target.closest('#range button,#leaders button,#budgetBar button,#strip button,#notice button,#reset,#undo'))return
