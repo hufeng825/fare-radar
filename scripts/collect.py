@@ -170,81 +170,132 @@ def serpapi_remaining(api_key):
     return max(0, remaining - 10)
 
 
-def serpapi_candidates(candidates, cities, now, limit):
-    """Cycle through regions; rank outbound and return independently."""
+# Each complete 20-search cycle: Shanghai/Japan 9, Hangzhou/Japan 5,
+# Hangzhou/Korea 3, Hangzhou/Hong Kong 3. Each six-hour pair has one
+# outbound and one return. Reverse direction parity every 20 searches.
+SERPAPI_FAMILIES = (
+    ('SHA', '日本'), ('HGH', '日本'),
+    ('HGH', '韩国'), ('SHA', '日本'),
+    ('SHA', '日本'), ('HGH', '香港'),
+    ('HGH', '日本'), ('SHA', '日本'),
+    ('SHA', '日本'), ('HGH', '韩国'),
+    ('HGH', '香港'), ('HGH', '日本'),
+    ('SHA', '日本'), ('SHA', '日本'),
+    ('HGH', '日本'), ('HGH', '韩国'),
+    ('HGH', '香港'), ('SHA', '日本'),
+    ('SHA', '日本'), ('HGH', '日本'),
+)
+SERPAPI_CAP = 2
+
+def serpapi_limit(value):
+    """Allow an explicit lower limit, not a silent quota increase."""
+    try:
+        return max(0, min(SERPAPI_CAP, int(value)))
+    except (ValueError, TypeError):
+        return 0
+
+def serpapi_candidates(candidates, cities, now, limit, *, slots_per_run=SERPAPI_CAP):
+    """Choose specific route/dates by user priority, not region count."""
+    if limit <= 0:
+        return []
     groups = {}
-    regions = ('日本', '韩国', '香港')
-    slot = int(now.timestamp() // (6 * 3600))
-    rotation = regions[slot % len(regions):] + regions[:slot % len(regions)]
     start = now.astimezone(TZ).date()
+    slot = int(now.timestamp() // (6 * 3600))
     for f in candidates:
         if not str(f.get('source_id','')).startswith('travelpayouts_'):
             continue
         try:
-            days = (dt.date.fromisoformat(f['date']) - start).days
-            if days < 1 or not 0 < float(f['price']) < 1000000:
+            org, dst, date = f['origin'], f['destination'], f['date']
+            days = (dt.date.fromisoformat(date) - start).days
+            price = float(f['price'])
+            if days < 1 or not 0 < price < 1000000:
                 continue
         except (ValueError, TypeError, KeyError):
             continue
-        org, dst = f['origin'], f['destination']
         if not route_allowed(org, dst, cities):
             continue
-        a, b = cities.get(org, {}).get('region'), cities.get(dst, {}).get('region')
-        group = (b, 'out') if a == '中国' and b in regions else (a, 'back') if b == '中国' and a in regions else None
-        if group is None:
+        if org in ('HGH', 'SHA', 'PVG'):
+            home, target, direction = org, dst, 'out'
+        elif dst in ('HGH', 'SHA', 'PVG'):
+            home, target, direction = dst, org, 'back'
+        else:
             continue
-        # Near-term first, but rotate distant dates periodically.
-        windows = (90, 30, 14, 7, 60, 365)
-        window = windows[(slot // len(regions)) % len(windows)]
-        rank = (days > window, float(f['price']), f['date'], org, dst)
-        groups.setdefault(group, []).append((rank, (org, dst, f['date'])))
-    # Probe a real date even when the cache has no lead for a region.
-    if limit <= 0:
-        return []
-    for region, targets in [('日本', ('OSA','SPK','TYO','UKB','FUK')),
-                            ('韩国', ('SEL','PUS')), ('香港', ('HKG',))]:
-        targets = [t for t in targets if t in cities]
-        for i, direction in enumerate(('out','back')):
-            idx = slot + i * 2
-            if not targets:
+        family = ('SHA' if home == 'PVG' else home, cities.get(target, {}).get('region'))
+        if family not in SERPAPI_FAMILIES:
+            continue
+        groups.setdefault((family,direction), []).append((days, price, org, dst, date))
+
+    selected, seen = [], set()
+    # If configured for one query per run, advance one position instead of
+    # permanently skipping the second half of each pair.
+    base = slot * slots_per_run
+    for offset in range(len(SERPAPI_FAMILIES) * 2):
+        if len(selected) >= limit:
+            break
+        idx = base + offset
+        cycle, position = divmod(idx, len(SERPAPI_FAMILIES))
+        family = SERPAPI_FAMILIES[position]
+        home, region = family
+        direction = 'out' if (position + cycle) % 2 == 0 else 'back'
+        # Diversify date windows; Jeju is only a supplementary Korea check.
+        window = (90, 30, 14, 7, 60, 365)[cycle % 6]
+        allow_jeju = cycle % 2 == 0 and position == 15
+        rows = [r for r in groups.get((family,direction), [])
+                if tuple(r[2:]) not in seen and (allow_jeju or 'CJU' not in r[2:4])]
+        if rows:
+            choice = min(rows, key=lambda r:(r[0] > window, r[1], r[4], r[2], r[3]))[2:]
+        else:
+            # A missing cached quote is not evidence of no fare. Probe a
+            # valid destination/date, even without a cached lead.
+            hubs = {'日本': ('OSA','UKB','SPK','TYO','FUK','NGO','OKA'),
+                    '韩国': ('SEL','PUS'), '香港': ('HKG',)}[region]
+            if allow_jeju:
+                hubs += ('CJU',)
+            targets = [t for t in hubs if cities.get(t, {}).get('region') == region]
+            targets.extend(t for t,v in sorted(cities.items())
+                           if v.get('region') == region and t not in targets
+                           and (allow_jeju or t != 'CJU'))
+            homes = [h for h in (('SHA','PVG') if home == 'SHA' else ('HGH',)) if h in cities]
+            options = [(h,t) for h in homes for t in targets if route_allowed(h,t,cities)]
+            if not options:
                 continue
-            target = targets[idx % len(targets)]
-            homes = [h for h in ('HGH', 'SHA') if h in cities and route_allowed(h, target, cities)]
-            if not homes:
-                continue
-            home = homes[idx % len(homes)]
-            org, dst = (home,target) if not i else (target,home)
-            date = (start + dt.timedelta(days=(6,12,25,48,80)[(slot + slot // 15) % 5])).isoformat()
-            groups.setdefault((region,direction), [((False, float('inf'), date, org, dst), (org,dst,date))])
-    selected = []
-    used = set()
-    directions_order = ('out','back') if slot % 2 == 0 else ('back','out')
-    while groups and len(selected) < limit:
-        preferred = directions_order[len(selected) % 2]
-        group = min(groups, key=lambda g: (g[0] in used, g[1] != preferred, rotation.index(g[0])))
-        rows = groups.pop(group)
-        if group[0] == '韩国' and (slot // 3) % 4:
-            rows = [row for row in rows if 'CJU' not in row[1][:2]] or rows
-        selected.append(min(rows)[1])
-        used.add(group[0])
+            # Use family occurrence + cycle rather than just wall-clock parity.
+            h,t = options[(cycle + position) % len(options)]
+            org,dst = (h,t) if direction == 'out' else (t,h)
+            date = (start + dt.timedelta(days=(6,12,25,48,80)[(cycle + position) % 5])).isoformat()
+            choice = org,dst,date
+        if choice not in seen:
+            seen.add(choice)
+            selected.append(choice)
     return selected
 
 
-def collect_serpapi(candidates, api_key, max_queries, cities, now):
-    """Fail closed at low quota and report attempted searches accurately."""
+def collect_serpapi(candidates, api_key, max_queries, cities, now, *, metrics=None):
+    """Fail closed on unknown quota, expose every planned and attempted check."""
+    configured = serpapi_limit(max_queries)
+    if not configured:
+        return [], [], 0, 'disabled_config'
     try:
-        limit = min(2, max_queries, serpapi_remaining(api_key))
+        limit = min(configured, serpapi_remaining(api_key))
     except Exception as exc:
         return [], [dict(route='account', date=now.date().isoformat(), reason='quota check: '+type(exc).__name__)], 0, 'quota_unavailable'
     if limit <= 0:
         return [], [], 0, 'quota_reserved'
-    selected = serpapi_candidates(candidates, cities, now, limit)
+    selected = serpapi_candidates(candidates, cities, now, limit, slots_per_run=configured)
+    checks = [dict(origin=a,destination=b,date=d,status='not_checked',accepted=0)
+              for a,b,d in selected]
+    if metrics is not None:
+        metrics.update(planned=len(selected), checks=checks)
     rows, errors, attempted = [], [], 0
-    for origin, destination, date in selected:
+    for check in checks:
+        origin, destination, date = check['origin'], check['destination'], check['date']
         attempted += 1
         try:
-            rows.extend(serpapi_search(origin, destination, date, api_key))
+            result = serpapi_search(origin, destination, date, api_key)
+            rows.extend(result)
+            check.update(status='candidate_unverified' if result else 'checked_no_candidates',accepted=len(result))
         except Exception as exc:
+            check['status'] = 'failed'
             code = getattr(exc, 'code', None)
             errors.append(dict(route=f'{origin}-{destination}', date=date, reason=str(code or type(exc).__name__)))
             if code in (401, 403, 429):
@@ -578,10 +629,12 @@ def main():
     serpapi_queries = 0
     serpapi_status = 'not_configured'
     serpapi_accepted = 0
+    serpapi_metrics = dict(planned=0, checks=[])
     if serpapi_key:
         base_candidates = latest_prices(f for f in fares if finished - dt.datetime.fromisoformat(f['found_at']) <= dt.timedelta(hours=48))
         extra, serpapi_errors, serpapi_queries, serpapi_status = collect_serpapi(
-            base_candidates, serpapi_key, 2, config['cities'], finished
+            base_candidates, serpapi_key, os.getenv('SERPAPI_MAX_QUERIES', '2'),
+            config['cities'], finished, metrics=serpapi_metrics
         )
         serpapi_accepted = len(extra)
         fares.extend(extra)
@@ -599,7 +652,8 @@ def main():
     flightapi_key = os.getenv('FLIGHTAPI_KEY')
     flightapi_errors = []
     flightapi_queries = 0
-    if flightapi_key:
+    flightapi_enabled = os.getenv('FLIGHTAPI_MAX_QUERIES', '0') == '1'
+    if flightapi_key and flightapi_enabled:
         base_candidates = latest_prices(f for f in fares if finished - dt.datetime.fromisoformat(f['found_at']) <= dt.timedelta(hours=48))
         extra, flightapi_errors, flightapi_queries = collect_flightapi(
             base_candidates, flightapi_key, 1
@@ -615,9 +669,9 @@ def main():
                   route_count=len(ends), query_count=query_count, successful_queries=successful,
                   failed_queries=matrix_failed, coverage_by_route=coverage,
                   sources=dict(**sources,
-                               serpapi=dict(status=serpapi_status, queries=serpapi_queries, failed=len(serpapi_errors), accepted=serpapi_accepted),
+                               serpapi=dict(status=serpapi_status, queries=serpapi_queries, failed=len(serpapi_errors), accepted=serpapi_accepted, **serpapi_metrics),
                                duffel=dict(status='not_configured' if not duffel_token or not duffel_token.startswith('duffel_live_') else ('partial' if duffel_errors else 'ok'), queries=duffel_queries, failed=len(duffel_errors)),
-                               flightapi=dict(status='not_configured' if not flightapi_key else ('partial' if flightapi_errors else 'ok'), queries=flightapi_queries, failed=len(flightapi_errors))),
+                               flightapi=dict(status='not_configured' if not flightapi_key else 'disabled_config' if not flightapi_enabled else ('partial' if flightapi_errors else 'ok'), queries=flightapi_queries, failed=len(flightapi_errors))),
                   fares=unique, errors=errors)
     compare_published(result)
     target=ROOT/'public/data/fares.json'

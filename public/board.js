@@ -99,7 +99,12 @@ function showMonths(){
 }
 function showCoverage(){
   const sources=snap?.sources||{},main=sources.travelpayouts
-  const lines=Object.entries(sources).filter(([,v])=>v.queries).map(([k,v])=>el('p',k+' · '+v.queries+' 次请求 / '+(v.failed||0)+' 次失败'))
+  const labels={not_configured:'未配置',disabled_config:'已暂停',quota_reserved:'保留额度，未查',quota_unavailable:'额度不明，未查',ok:'查询完成',partial:'部分失败',no_results:'已查，无候选',failed:'失败'}
+  const checks={candidate_unverified:'有候选，待最终核价',checked_no_candidates:'已查，无有效候选',failed:'查询失败',not_checked:'未查'}
+  const lines=Object.entries(sources).flatMap(([k,v])=>[
+    el('p',k+' · '+(v.queries||0)+' 次请求 / '+(v.failed||0)+' 次失败 · '+(labels[v.status]||v.status||'状态未知')),
+    ...(v.checks||[]).map(c=>el('p',c.origin+' → '+c.destination+' · '+c.date+' · '+(checks[c.status]||c.status)))
+  ])
   $('health').replaceChildren()
   $('missing').replaceChildren(...lines)
   $('coverage').textContent='查看数据源与机场'

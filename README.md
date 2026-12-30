@@ -163,8 +163,8 @@ Issue 标题为「候鸟配置：更新监控规则」。JSON 仅作为数据解
 
 ### 多数据源采集（可选）
 - 主数据源：Travelpayouts / Aviasales 月度缓存价格，覆盖配置中的航线和未来 365 天；属于缓存发现价，不是实时可售报价。
-- 第二数据源：SerpApi Google Flights。配置仓库 Secret `SERPAPI_KEY` 后，采集程序会从主数据源筛选最低的不同航线/日期，最多核查 `SERPAPI_MAX_QUERIES` 个具体日期（默认 40，最高 200），并保留聚合搜索返回的航班号、航司、起降时间、耗时和中转信息（供应商实际返回时）。
-- SerpApi 是付费 API，按套餐额度计费；请在其控制台确认额度和成本。未配置 Key 时不会发起请求，也不会伪造第二来源。
+- 第二数据源：SerpApi Google Flights。配置仓库 Secret `SERPAPI_KEY` 后，采集程序按滚动 20 次具体查价分配上海↔日本 9 次、杭州↔日本 5 次、杭州↔韩国 3 次、杭州↔香港 3 次（45%/25%/15%/15%），去返向分别轮换。优先缓存发现的低价日期；缓存缺失时主动补查真实路线/日期，不把未查航线当作无低价。每轮最多 2 次，可用 `SERPAPI_MAX_QUERIES` 设为 0/1/2，并保留聚合搜索返回的航班号、航司、起降时间、耗时和中转信息（供应商实际返回时）。
+- SerpApi 按账号实际套餐额度计费（如免费额度）；每轮先查询账号剩余额度，保留至少 10 次计划内搜索，额度无法核实则不发起查价。遇 401/403/429 停止本轮；未配置 Key 时不发起请求。韩国仅间歇查询济州，其余优先非济州机场。展示每个已查/未查的路线和日期，供区分失败与无候选。
 - Google Flights 聚合展示价仍标记为“聚合展示、未核实结算”；税费明细、行李额度和最终可售价格只有在供应商明确返回或进一步进入可复现的出票核价流程后才会标为已核实。
 - 不把 Google Flights 与 Travelpayouts 的相同航班合并成单一来源记录，网页保留来源维度以便交叉比较；同源同日期同方向按价格去重。
 - Amadeus Self-Service 已于 2026-07-17 停止，当前仅保留 Enterprise API 入口；Skyscanner 与 Kiwi/Tequila 等 API 也涉及商业准入或合作审核，因此暂不伪装成可直接启用的免费数据源。可在取得授权/凭证后再开发独立适配器。
@@ -172,11 +172,11 @@ Issue 标题为「候鸟配置：更新监控规则」。JSON 仅作为数据解
 
 - 第三数据源：Duffel 航司 Offer API。配置仓库 Secret `DUFFEL_ACCESS_TOKEN` 后，按主数据源最低价候选做有限次数的具体日期实时航司报价搜索（默认 20 次，可通过 Actions Variable `DUFFEL_MAX_QUERIES` 调整，最高 100）。仅将供应商返回 CNY 的报价纳入人民币排行榜；其他币种不做未经核验的汇率换算。
 - Duffel 结果保留 offer ID、航班段、航司、起降时间和供应商返回的行李信息；标记为“实时 Offer、未完成最终结算核价”。API 报价不等于已出票或保证库存。
-- 凭证配置：GitHub 仓库 Settings → Secrets and variables → Actions。可选 Secret：`SERPAPI_KEY`、`DUFFEL_ACCESS_TOKEN`；可选 Variables：`SERPAPI_MAX_QUERIES`（默认 40）、`DUFFEL_MAX_QUERIES`（默认 20）。未配置凭证时相应来源显示 not_configured，不影响已有数据源。
+- 凭证配置：GitHub 仓库 Settings → Secrets and variables → Actions。可选 Secret：`SERPAPI_KEY`、`DUFFEL_ACCESS_TOKEN`；可选 Variables：`SERPAPI_MAX_QUERIES`（默认 2，上限 2）、`DUFFEL_MAX_QUERIES`（默认 20）。未配置凭证时相应来源显示 not_configured，不影响已有数据源。
 
 
-- 第四数据源：FlightAPI 多供应商票价 API。配置 `FLIGHTAPI_KEY` 后，按主数据源的低价候选做具体日期查询，默认每轮最多 10 次（FlightAPI 每次成功请求消耗 2 credits；注册试用额度有限，约可完成 10 次成功请求）。通过 `FLIGHTAPI_MAX_QUERIES` 控制，代码上限 10，避免误耗免费试用额度。仅接收 CNY 结果，记录供应商报价更新时间、航班段、航司、时长和可用的购票链接；仍标记为聚合报价待核实。
+- 第四数据源：FlightAPI 多供应商票价 API。配置 `FLIGHTAPI_KEY` 后，仍默认暂停（`FLIGHTAPI_MAX_QUERIES=0`），仅在确认账号有可用额度并显式将变量设为 1 后，每轮尝试最多一次。注册试用额度有限，避免耗尽后持续请求。仅接收 CNY 结果，记录供应商报价更新时间、航班段、航司、时长和可用的购票链接；仍标记为聚合报价待核实。
 - FlightAPI 免费额度是试用额度，并非每月持续免费。官方目前展示 20 free API calls / credits（不同页面口径略有差异），以账号 Dashboard 实际剩余 credits 为准；成功查询每次消耗 2 credits。
-- 可选 GitHub Secret：`FLIGHTAPI_KEY`；可选 Actions Variable：`FLIGHTAPI_MAX_QUERIES`（默认 10）。
+- 可选 GitHub Secret：`FLIGHTAPI_KEY`；可选 Actions Variable：`FLIGHTAPI_MAX_QUERIES`（默认 0，仅 1 启用）。
 - 其他可免费使用但非票价来源：Aviationstack 免费层每月 100 次请求，主要是实时航班/航班状态数据，免费层不提供未来航班时刻表/票价的完整商业能力；OAG 有免费开发者试用/探索入口，主要为时刻表、航班实例和连接数据，需单独申请 Key。它们不能增加真实票价报价数量，因此暂不混入低价排名，避免误导。
 - 暂不接入 Amadeus Self-Service（已于 2026-07-17 停止，现转 Enterprise）、Skyscanner Travel API（合作伙伴准入）或 Kiwi Tequila（新合作邀请制）；不能将已关闭或需商业审核的 API 宣称为免费开放。

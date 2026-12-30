@@ -40,21 +40,41 @@ class NormalizeTests(unittest.TestCase):
    ('HGH','OSA'):dt.date(2027,12,31),('OSA','HGH'):dt.date(2028,1,14),('HGH','CJU'):base
   })
 
- def test_serpapi_balances_direction_and_rotates_region(self):
-  cities={'HGH':{'region':'中国'},'SHA':{'region':'中国'},'OSA':{'region':'日本'},'CJU':{'region':'韩国'},'HKG':{'region':'香港'}}
-  now=dt.datetime(2026,12,20,0,tzinfo=dt.timezone.utc)
-  rows=[dict(origin=a,destination=b,date='2027-01-01',price=p,source_id='travelpayouts_month_matrix') for a,b,p in [('HGH','CJU',200),('CJU','SHA',300),('HGH','OSA',500),('OSA','SHA',700),('HGH','HKG',400),('HKG','SHA',550)]]
-  selections=[module.serpapi_candidates(rows,cities,now+dt.timedelta(hours=6*n),2) for n in range(3)]
-  for selection in selections:
-   self.assertEqual(len(selection),2)
-   self.assertEqual(sum(a in ('HGH','SHA') for a,b,d in selection),1)
-  self.assertEqual({b if a in ('HGH','SHA') else a for s in selections for a,b,d in s},
-                   {'OSA','CJU','HKG'})
-  for offers in (rows, []):
-   for slot in range(6):
-    selection = module.serpapi_candidates(offers,cities,now+dt.timedelta(hours=6*slot),6)
-    self.assertTrue(all('SHA' not in (a,b) or 'OSA' in (a,b) for a,b,_ in selection))
-    self.assertTrue(any('HKG' in (a,b) and 'HGH' in (a,b) for a,b,_ in selection))
+ def test_serpapi_weights_and_balances_directions(self):
+  from collections import Counter
+  cities={'HGH':{'region':'中国'},'SHA':{'region':'中国'},'OSA':{'region':'日本'},
+          'CJU':{'region':'韩国'},'SEL':{'region':'韩国'},'HKG':{'region':'香港'}}
+  now=dt.datetime.fromtimestamp(6*3600*10*100,dt.timezone.utc)
+  date=(now.date()+dt.timedelta(days=25)).isoformat()
+  rows=[dict(origin=a,destination=b,date=date,price=p,source_id='travelpayouts_month_matrix')
+        for a,b,p in [('HGH','CJU',200),('CJU','SHA',300),('HGH','OSA',500),('OSA','SHA',700),
+                      ('HGH','HKG',400),('HKG','SHA',550),('HGH','SEL',450)]]
+  def classify(a,b):
+   home, target, direction = (a,b,'out') if a in ('SHA','HGH') else (b,a,'back')
+   return (home,cities[target]['region']),direction
+  expected={('SHA','日本'):9,('HGH','日本'):5,('HGH','韩国'):3,('HGH','香港'):3}
+  for offers in (rows,[]):
+   counts=Counter()
+   for n in range(20):
+    selection=module.serpapi_candidates(offers,cities,now+dt.timedelta(hours=6*n),2)
+    self.assertEqual(len(selection),2)
+    self.assertEqual(len(set(selection)),2)
+    self.assertEqual(sum(a in ('HGH','SHA') for a,b,d in selection),1)
+    for a,b,d in selection:
+     family,direction=classify(a,b)
+     counts[family,direction]+=1
+     self.assertTrue(family in expected)
+   for family,n in expected.items():
+    self.assertEqual(counts[family,'out'],n)
+    self.assertEqual(counts[family,'back'],n)
+   single=Counter(classify(a,b)[0] for n in range(20)
+                  for a,b,d in module.serpapi_candidates(offers,cities,now+dt.timedelta(hours=6*n),1,slots_per_run=1))
+   self.assertEqual(single,expected)
+  all_rows=[module.serpapi_candidates(rows,cities,now+dt.timedelta(hours=6*n),2) for n in range(20)]
+  self.assertLessEqual(sum('CJU' in (a,b) for selected in all_rows for a,b,_ in selected),1)
+
+ def test_serpapi_limit_is_explicit_and_cannot_exceed_cap(self):
+  self.assertEqual([module.serpapi_limit(v) for v in ('0','1','2','40','bad','-1')],[0,1,2,2,0,0])
 
  def test_serpapi_reserves_quota_and_stops_on_rate_limit(self):
   from unittest.mock import patch
@@ -63,7 +83,48 @@ class NormalizeTests(unittest.TestCase):
    self.assertEqual(module.collect_serpapi([], 'test', 2, {}, now),([],[],0,'quota_reserved'))
    search.assert_not_called()
   with patch.object(module,'serpapi_remaining',return_value=2),patch.object(module,'serpapi_candidates',return_value=[('HGH','OSA','2027-01-01'),('OSA','SHA','2027-01-02')]),patch.object(module,'serpapi_search',side_effect=module.urllib.error.HTTPError('',429,'limit',None,None)) as search:
-   rows,err,count,status=module.collect_serpapi([], 'test', 2, {}, now)
+   metrics={}
+   rows,err,count,status=module.collect_serpapi([], 'test', 2, {}, now, metrics=metrics)
+   self.assertEqual([c['status'] for c in metrics['checks']],['failed','not_checked'])
    self.assertEqual((rows,count,status),([],1,'partial'))
    self.assertEqual(err[0]['reason'],'429')
    search.assert_called_once()
+
+ def test_main_retains_provider_status_and_never_uses_stale_or_exhausted_trial(self):
+  import io, json, os, tempfile, urllib.parse
+  from unittest.mock import patch
+  now=dt.datetime.now(dt.timezone.utc)
+  cities={'HGH':{'region':'中国'},'SHA':{'region':'中国'},'OSA':{'region':'日本'},
+          'SEL':{'region':'韩国'},'HKG':{'region':'香港'}}
+  fare_date=(now.astimezone(module.TZ).date()+dt.timedelta(days=1)).isoformat()
+  def fetch(request, timeout=10):
+   query=urllib.parse.parse_qs(urllib.parse.urlsplit(request.full_url).query)
+   date=query['month'][0]
+   rows=[]
+   if date[:7]==fare_date[:7]:
+    base=dict(origin=query['origin'][0],destination=query['destination'][0],depart_date=fare_date,
+              value=400,number_of_changes=0,actual=True)
+    rows=[dict(base,found_at=now.isoformat()),
+          dict(base,value=100,found_at=(now-dt.timedelta(hours=49)).isoformat())]
+   return io.StringIO(json.dumps(dict(success=True,currency='cny',data=rows)))
+  with tempfile.TemporaryDirectory() as directory:
+   root=Path(directory)
+   (root/'public/data').mkdir(parents=True)
+   (root/'public/data/config.json').write_text(json.dumps(dict(cities=cities,routes=[['HGH','OSA']])))
+   (root/'notifications.json').write_text(json.dumps(dict(enabled=False,homes=['HGH'],destinations=[])))
+   with patch.object(module,'ROOT',root), patch.object(module,'catalog',return_value=cities), \
+        patch.object(module,'load_watches',return_value=[]), patch.object(module,'compare_published'), \
+        patch.object(module,'supplement',return_value=([],[],dict(status='ok',queries=0))), \
+        patch.object(module.urllib.request,'urlopen',side_effect=fetch), patch.object(module.time,'sleep'), \
+        patch.object(module,'serpapi_remaining',return_value=0), patch.object(module,'serpapi_search') as serp, \
+        patch.object(module,'flightapi_search') as flight, \
+        patch.dict(os.environ,dict(TRAVELPAYOUTS_TOKEN='test',SERPAPI_KEY='test',FLIGHTAPI_KEY='test',
+                                   SERPAPI_MAX_QUERIES='40',FLIGHTAPI_MAX_QUERIES='0',DUFFEL_ACCESS_TOKEN=''),clear=True):
+    module.main()
+    data=json.loads((root/'public/data/fares.json').read_text())
+    self.assertEqual(data['sources']['serpapi']['status'],'quota_reserved')
+    self.assertEqual(data['sources']['flightapi']['status'],'disabled_config')
+    self.assertEqual([f['price'] for f in data['fares']],[400])
+    self.assertEqual(data['fares'][0]['verification_status'],'cached_unverified')
+    serp.assert_not_called()
+    flight.assert_not_called()
