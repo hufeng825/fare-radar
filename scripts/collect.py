@@ -16,6 +16,11 @@ except ModuleNotFoundError:
     from scripts.destinations import catalog, expand_config, route_allowed
     from scripts.oneway import deadline, directions, load_watches
 
+try:
+    import multisource
+except ModuleNotFoundError:
+    from scripts import multisource
+
 ROOT = Path(__file__).resolve().parents[1]
 UTC = dt.timezone.utc
 TZ = dt.timezone(dt.timedelta(hours=8))
@@ -270,7 +275,7 @@ def serpapi_candidates(candidates, cities, now, limit, *, slots_per_run=SERPAPI_
     return selected
 
 
-def collect_serpapi(candidates, api_key, max_queries, cities, now, *, metrics=None):
+def collect_serpapi(candidates, api_key, max_queries, cities, now, *, metrics=None, discoveries=None):
     """Fail closed on unknown quota, expose every planned and attempted check."""
     configured = serpapi_limit(max_queries)
     if not configured:
@@ -287,12 +292,18 @@ def collect_serpapi(candidates, api_key, max_queries, cities, now, *, metrics=No
     if metrics is not None:
         metrics.update(planned=len(selected), checks=checks)
     rows, errors, attempted = [], [], 0
-    for check in checks:
+    for i,check in enumerate(checks):
         origin, destination, date = check['origin'], check['destination'], check['date']
         attempted += 1
         try:
-            result = serpapi_search(origin, destination, date, api_key)
-            rows.extend(result)
+            use_calendar = discoveries is not None and i == (int(now.timestamp()//(6*3600))%2)
+            if use_calendar:
+                check['kind']='calendar_discovery'
+                result = multisource.calendar('serpapi',origin,destination,date,api_key,cities,now)
+                discoveries.extend(result)
+            else:
+                result = serpapi_search(origin, destination, date, api_key)
+                rows.extend(result)
             check.update(status='candidate_unverified' if result else 'checked_no_candidates',accepted=len(result))
         except Exception as exc:
             check['status'] = 'failed'
@@ -301,7 +312,7 @@ def collect_serpapi(candidates, api_key, max_queries, cities, now, *, metrics=No
             if code in (401, 403, 429):
                 break
         time.sleep(0.25)
-    return rows, errors, attempted, 'partial' if errors else 'ok' if rows else 'no_results'
+    return rows, errors, attempted, 'partial' if errors else 'ok' if rows or discoveries else 'no_results'
 
 
 def duffel_search(origin, destination, date, access_token):
@@ -554,8 +565,7 @@ def supplement(kind, token, ends, start, cutoff, cities):
 
 def main():
     token = os.getenv('TRAVELPAYOUTS_TOKEN')
-    if not token:
-        raise SystemExit('请先设置 TRAVELPAYOUTS_TOKEN 环境变量或仓库 Secret；已有票价不会被覆盖。')
+
     config = json.loads((ROOT/'public/data/config.json').read_text())
     start = dt.datetime.now(TZ).date()
     end = start + dt.timedelta(days=365)
@@ -579,6 +589,8 @@ def main():
             jobs.append((month.isoformat(), origin, destination, route_end))
             month = (month + dt.timedelta(days=32)).replace(day=1)
     jobs.sort()
+    planned_queries=len(jobs)
+    if not token: jobs=[]
     query_count = len(jobs)
     print(f'采集计划：{len(ends)} 个单向城市航线，{query_count} 个航线/月请求，出发日期 {start} 至 {max(ends.values())}。')
     def query_month(job):
@@ -602,7 +614,9 @@ def main():
                 payload = None
                 time.sleep(2**attempt)
         return payload, dt.datetime.now(UTC)
-    with ThreadPoolExecutor(max_workers=7) as pool:
+    readers = {}
+    if token:
+      with ThreadPoolExecutor(max_workers=7) as pool:
         readers = {kind:pool.submit(supplement,kind,token,ends,start,deadline_at,config['cities'])
                    for kind in ('latest','nearby')}
         for (month, origin, destination, route_end), (payload, received) in zip(jobs, pool.map(query_month, jobs)):
@@ -614,15 +628,13 @@ def main():
                     if fare: fares.append(fare)
 
     matrix_failed = len(errors)
-    sources = dict(travelpayouts=dict(status='failed' if matrix_failed==query_count else 'partial' if matrix_failed else 'ok',
-                   queries=query_count, successful=query_count-matrix_failed,failed=matrix_failed,accepted=len(fares)))
+    sources = dict(travelpayouts=dict(status='not_configured' if not token else 'failed' if matrix_failed==query_count else 'partial' if matrix_failed else 'ok',
+                   planned=planned_queries, queries=query_count, successful=query_count-matrix_failed,failed=matrix_failed,accepted=len(fares)))
     for kind,reader in readers.items():
         extra, failures, stats = reader.result()
         sources['aviasales_'+kind] = stats
         fares.extend(extra)
         errors.extend(failures)
-    if matrix_failed==query_count and not fares:
-        raise SystemExit('全部请求失败，保留上次数据；请检查 Token 权限和供应商状态。')
     finished = dt.datetime.now(UTC)
     serpapi_key = os.getenv('SERPAPI_KEY')
     serpapi_errors = []
@@ -630,15 +642,53 @@ def main():
     serpapi_status = 'not_configured'
     serpapi_accepted = 0
     serpapi_metrics = dict(planned=0, checks=[])
+    discoveries=[]
     if serpapi_key:
         base_candidates = latest_prices(f for f in fares if finished - dt.datetime.fromisoformat(f['found_at']) <= dt.timedelta(hours=48))
         extra, serpapi_errors, serpapi_queries, serpapi_status = collect_serpapi(
             base_candidates, serpapi_key, os.getenv('SERPAPI_MAX_QUERIES', '2'),
-            config['cities'], finished, metrics=serpapi_metrics
+            config['cities'], finished, metrics=serpapi_metrics, discoveries=discoveries if os.getenv('SERPAPI_CALENDAR','1')=='1' else None
         )
         serpapi_accepted = len(extra)
         fares.extend(extra)
         errors.extend(dict(route=e['route'], month=e['date'], reason='SerpApi '+e['reason']) for e in serpapi_errors)
+    # Scrappa free plan: key-only, at most two scheduled calls per run
+    # (248 calls/31 days on the 6-hour schedule; no additional push/manual runs).
+    # Explicit opt-in, no automatic payments. SearchApi is a one-time trial,
+    # only use on explicit manual collection when its flag and key are present.
+    for provider, key, enabled in (
+        ('scrappa',os.getenv('SCRAPPA_API_KEY'),os.getenv('SCRAPPA_ENABLED','0')=='1' and os.getenv('GITHUB_EVENT_NAME')=='schedule'),
+        ('searchapi',os.getenv('SEARCHAPI_KEY'),os.getenv('SEARCHAPI_TRIAL_ENABLED','0')=='1' and os.getenv('GITHUB_EVENT_NAME')=='workflow_dispatch'),
+    ):
+        info=dict(status='not_configured' if not key else 'disabled_config',queries=0,failed=0,accepted=0,checks=[])
+        sources[provider]=info
+        if not key or not enabled: continue
+        checks=serpapi_candidates(fares,config['cities'],finished,2 if provider=='scrappa' else 1)
+        for i,(a,b,d) in enumerate(checks):
+            c=dict(origin=a,destination=b,date=d,status='not_checked',accepted=0)
+            info['checks'].append(c)
+            # Alternate calendar and concrete route by time slot.
+            cal=provider=='searchapi' or i==int(finished.timestamp()//(6*3600))%2
+            if cal: c['kind']='calendar_discovery'
+            info['queries']+=1
+            try:
+                if cal:
+                    extra=multisource.calendar(provider,a,b,d,key,config['cities'],finished)
+                    discoveries.extend(extra)
+                else:
+                    limit_day=(finished.astimezone(TZ).date()+dt.timedelta(days=329)).isoformat()
+                    d=min(d,limit_day); c['date']=d
+                    extra=multisource.scrappa_search(a,b,d,key,config['cities'])
+                    fares.extend(extra)
+                info['accepted']+=len(extra)
+                c.update(status='candidate_unverified' if extra else 'checked_no_candidates',accepted=len(extra))
+            except Exception as exc:
+                c['status']='failed'
+                info['failed']+=1
+                code=getattr(exc,'code',None)
+                errors.append(dict(route=f'{a}-{b}',month=d,reason=provider+' '+str(code or type(exc).__name__)))
+                if code in (401,402,403,429,503): break
+        info['status']='partial' if info['failed'] else 'ok' if info['accepted'] else 'no_results'
     duffel_token = os.getenv('DUFFEL_ACCESS_TOKEN')
     duffel_errors = []
     duffel_queries = 0
@@ -664,7 +714,17 @@ def main():
     unique = latest_prices(f for f in fares if finished - dt.datetime.fromisoformat(f['found_at']) <= dt.timedelta(hours=48))
     coverage = {f'{a}-{b}': limit.isoformat() for (a, b), limit in ends.items()}
     successful = query_count - matrix_failed
-    result = dict(status='partial' if errors or any(v.get('skipped') for v in sources.values()) else 'ok', updated_at=finished.isoformat(), collected_at=collected_at.isoformat(),
+    # A successful empty search is evidence of no candidates for its checked
+    # scope. A skipped or failed search is not. Preserve the previous published
+    # snapshot (including its actual timestamp) if no provider succeeded.
+    source_success = any(v.get('queries',0)>v.get('failed',0) for v in sources.values())
+    source_success = source_success or any(n>len(failures) for n,failures in (
+        (serpapi_queries,serpapi_errors),(duffel_queries,duffel_errors),(flightapi_queries,flightapi_errors)))
+    if not unique and not discoveries and not source_success:
+        raise SystemExit('所有已启用数据源均未成功完成查询；保留上一份票价快照和原更新时间，不发送本轮低价提醒。')
+    incomplete = not token or bool(errors) or any(v.get('skipped') for v in sources.values())
+    status = 'partial' if incomplete else 'ok' if unique or discoveries else 'no_results'
+    result = dict(status=status, updated_at=finished.isoformat(), collected_at=collected_at.isoformat(),
                   coverage_start=start.isoformat(), coverage_end=max(ends.values()).isoformat(),
                   route_count=len(ends), query_count=query_count, successful_queries=successful,
                   failed_queries=matrix_failed, coverage_by_route=coverage,
@@ -672,7 +732,7 @@ def main():
                                serpapi=dict(status=serpapi_status, queries=serpapi_queries, failed=len(serpapi_errors), accepted=serpapi_accepted, **serpapi_metrics),
                                duffel=dict(status='not_configured' if not duffel_token or not duffel_token.startswith('duffel_live_') else ('partial' if duffel_errors else 'ok'), queries=duffel_queries, failed=len(duffel_errors)),
                                flightapi=dict(status='not_configured' if not flightapi_key else 'disabled_config' if not flightapi_enabled else ('partial' if flightapi_errors else 'ok'), queries=flightapi_queries, failed=len(flightapi_errors))),
-                  fares=unique, errors=errors)
+                  fares=unique, calendar_candidates=discoveries, errors=errors)
     compare_published(result)
     target=ROOT/'public/data/fares.json'
     temp=target.with_suffix('.tmp')

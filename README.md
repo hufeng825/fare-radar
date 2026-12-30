@@ -180,3 +180,12 @@ Issue 标题为「候鸟配置：更新监控规则」。JSON 仅作为数据解
 - 可选 GitHub Secret：`FLIGHTAPI_KEY`；可选 Actions Variable：`FLIGHTAPI_MAX_QUERIES`（默认 0，仅 1 启用）。
 - 其他可免费使用但非票价来源：Aviationstack 免费层每月 100 次请求，主要是实时航班/航班状态数据，免费层不提供未来航班时刻表/票价的完整商业能力；OAG 有免费开发者试用/探索入口，主要为时刻表、航班实例和连接数据，需单独申请 Key。它们不能增加真实票价报价数量，因此暂不混入低价排名，避免误导。
 - 暂不接入 Amadeus Self-Service（已于 2026-07-17 停止，现转 Enterprise）、Skyscanner Travel API（合作伙伴准入）或 Kiwi Tequila（新合作邀请制）；不能将已关闭或需商业审核的 API 宣称为免费开放。
+
+### 补充数据源与容错（2026-12-30）
+
+- SerpApi [Google Flights Calendar](https://serpapi.com/google-flights-calendar-api)：原每轮最多 2 次预算不变；轮换其中一次为 30 天日历发现价，另一方向仍查具体日期；保留 10 次额度、余额不明停查。设置变量 `SERPAPI_CALENDAR=0` 可恢复两次具体航班查价。
+- [Scrappa](https://scrappa.co/apis/google-flights-api)：官方公布免费账号每月 500 credits（验证邮箱，不需绑卡）；[日历](https://scrappa.co/docs/google-flights-api/google_flights_calendar) 与 [单程](https://scrappa.co/docs/google-flights-api/google_flights_one_way) 各一次成功请求消耗 1 credit；日历每次覆盖 90 个日期。配置 Secret `SCRAPPA_API_KEY` 及 Variable `SCRAPPA_ENABLED=1` 才启用；只在每 6 小时定时运行最多两次，正常排程 31 天最多 248 次尝试。只使用未购买套餐的免费账号，不添加付款方式。供应商 401/402/403/429/503 时停止本轮，不重试、不充值。实际航线覆盖、响应结构与剩余额度仍需首次联网核验。
+- [SearchApi.io](https://www.searchapi.io/docs/google-flights-calendar-api)：100 次初始免费试用而非每月免费；仅在手动 workflow_dispatch、Secret `SEARCHAPI_KEY` 和 Variable `SEARCHAPI_TRIAL_ENABLED=1` 同时存在时尝试一次日历查询。不要配置付费账号。
+- 三者均读取 Google Flights，同一上游，不是三个独立航空公司库存来源；各自服务故障可互补，上游统一故障时仍可能都失败。日历发现价独立显示，不进入具体航班、直飞筛选、往返组合或低价提醒。具体航班的人民币、日期、机场与中转信息必须通过校验，仍为聚合展示候选，最终支付价格与行李待核价。
+- Travelpayouts 缺配置或失败时不提前终止；仍尝试已授权补充来源。全部失败或未查时中止部署与提醒，保留上一份快照及原时间；部分来源成功但无候选时可如实发布当前批次空结果。Duffel 与 FlightAPI 依赖其他来源的具体日期候选，没有候选时不会浪费额度盲查。
+- Ktemia 有 100 次/月但其[搜索 API](https://www.ktemia.com/docs/api/flights/search/) 的市场枚举无 CN/CNY，暂不混入人民币排行；Flight Scout 有 [100 units/月](https://www.flightscout.fly/docs)，支持 CN/CNY，但公开 OpenAPI 的响应结构未定义，暂待获得真实免费样本后接入。Skyscanner [API](https://developers.skyscanner.net/docs/getting-started/authentication) 需合作审核；不宣称已自动接入。

@@ -103,7 +103,7 @@ function showCoverage(){
   const checks={candidate_unverified:'有候选，待最终核价',checked_no_candidates:'已查，无有效候选',failed:'查询失败',not_checked:'未查'}
   const lines=Object.entries(sources).flatMap(([k,v])=>[
     el('p',k+' · '+(v.queries||0)+' 次请求 / '+(v.failed||0)+' 次失败 · '+(labels[v.status]||v.status||'状态未知')),
-    ...(v.checks||[]).map(c=>el('p',c.origin+' → '+c.destination+' · '+c.date+' · '+(checks[c.status]||c.status)))
+    ...(v.checks||[]).map(c=>el('p',c.origin+' → '+c.destination+' · '+c.date+(c.kind==='calendar_discovery'?' · 日历范围':'')+' · '+(checks[c.status]||c.status)))
   ])
   $('health').replaceChildren()
   $('missing').replaceChildren(...lines)
@@ -112,6 +112,12 @@ function showCoverage(){
   $('health').append(el('p',snap.route_count+' 条单向航线 · '+(main?.successful??snap.successful_queries)+' / '+snap.query_count+' 次月历查询成功'),
     el('small',snap.coverage_start+' 至 '+snap.coverage_end+' · 各航线覆盖可能不同'))
   if(snap.status==='partial')$('health').append(el('small',snap.failed_queries?'部分月份未采集成功':'部分补充来源缺数据'))
+  const calendar=(snap.calendar_candidates||[]).filter(c=>c.date>=new Date().toISOString().slice(0,10)&&Date.now()-Date.parse(c.found_at)>=0&&Date.now()-Date.parse(c.found_at)<=48*3600*1000)
+  if(calendar.length){
+    $('missing').append(el('b','日历发现价（待核实；不参与具体航班提醒）'))
+    for(const c of [...calendar].sort((a,b)=>a.price-b.price).slice(0,12))
+      $('missing').append(el('p',c.origin+' → '+c.destination+' · '+c.date+' · '+price(c.price)+' · '+c.source_id))
+  }
   if(!view)return
   const found=new Set(view.lists[s.mode].map(f=>f.dest))
   $('coverage').textContent='有报价 '+found.size+' / '+view.codes.size+' 个城市组 · 明细'
